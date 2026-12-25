@@ -12,7 +12,7 @@ sources:
   splunk_files:
     type: file
     include:
-      - "SECRET[siembiosis.events_folder]/**/*"
+      - "SECRET[siembiosis.events_folder]/**/*.ndjson"
     read_from: beginning
     max_line_bytes: 1048576
 
@@ -33,7 +33,7 @@ transforms:
       . = {
         "Computer": get_hostname!(),
         "FilePath": .file,
-        "time": to_string(line.time) ?? "",
+        "time": line.time,
         "host": line.host,
         "source": line.source,
         "sourcetype": line.sourcetype,

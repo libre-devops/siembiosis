@@ -2,8 +2,8 @@
 
 Five routes in two directions. Three rules decided how each one works:
 
-- **Ask little of the Splunk team.** They install two of Splunk's own add-ons, put a webhook on the
-  alerts they choose, and have Splunk write the sourcetypes they choose to a folder. They reshape nothing.
+- **Ask little of the Splunk team.** They install two of Splunk's own add-ons and one small app, put a
+  webhook on the alerts they choose, and list the sourcetypes to send. They reshape nothing.
 - **Shape data in one place.** That is the data collection rule's
   [KQL](https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/data-collection-transformations),
   in Terraform. Whatever carries the data only carries it.
@@ -57,10 +57,12 @@ has limits:
 
 **Events.** Splunk Enterprise's
 [Ingest Actions](https://help.splunk.com/en/data-management/onboard-data-to-splunk-enterprise/get-data-in/10.6/improve-the-data-input-process/use-ingest-actions-to-improve-the-data-input-process)
-can write a copy of chosen events to a folder on the server that parses them. Each line is one event as
-JSON, whole, with its time, host, source and sourcetype. A sender on the same server reads the folder
-and posts the lines to Azure over HTTPS. The files are the buffer: while Azure is out of reach, they wait
-on disk.
+can write a copy of chosen events to a folder on the server that parses them, which Splunk Enterprise has
+[done since 9.3](https://lantern.splunk.com/Platform_Data_Management/Optimize_Data/Using_file_system_destinations_with_file_system_as_a_buffer).
+The Splunk team installs a small app that names the folder and lists the sourcetypes. Each line in it is
+one event as JSON, whole, with its time, host, source and sourcetype. A sender on the same server reads
+the folder and posts the lines to Azure over HTTPS. The files are the buffer: while Azure is out of
+reach, they wait on disk.
 
 The sender belongs where Splunk is, so on-premises when Splunk is. Splunk Cloud Platform cannot write
 files, so there the events have to pass through a heavy forwarder of your own.
@@ -131,7 +133,7 @@ itself was not running, so a script signed in with Splunk's certificate in its p
 - Defender's events arriving in a hub with its shared keys off, and then with public access off too.
 - Data export into a hub with its shared keys off.
 - Splunk's add-ons signing in with the certificate.
-- The names Splunk gives the files it writes, and Azure Monitor Agent reading five years of folders.
+- The app that has Splunk write the files, and Azure Monitor Agent reading five years of folders.
 - Vector posting to the same rule the agent reads from, and either of them on Windows.
 - One marked event each way, arriving once and whole.
 - Splunk down, and Azure out of reach, for ten minutes each.

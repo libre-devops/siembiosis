@@ -35,13 +35,12 @@ locals {
   event_stream        = "Custom-SplunkEvents"
   event_transform_kql = trimspace(file("${path.module}/queries/splunk-event.kql"))
 
-  # A line as Splunk writes it, and what the agent adds to it. The time is taken as text, which holds
-  # whether Splunk writes a number or a string.
+  # A line as Splunk writes it, and what the agent adds to it. The time is in seconds since 1970.
   event_properties = {
     TimeGenerated = "datetime"
     Computer      = "string"
     FilePath      = "string"
-    time          = "string"
+    time          = "real"
     host          = "string"
     source        = "string"
     sourcetype    = "string"
@@ -55,7 +54,7 @@ locals {
   separator   = strcontains(var.splunk_events_folder, "\\") ? "\\" : "/"
   event_files = [
     for m in setproduct(local.event_years, range(1, 13)) :
-    join(local.separator, [var.splunk_events_folder, "year=${m[0]}", format("month=%02d", m[1]), "*", "*"])
+    join(local.separator, [var.splunk_events_folder, "year=${m[0]}", format("month=%02d", m[1]), "*", "*.ndjson"])
   ]
 
   # Azure takes ranges, so a single address becomes a range of one.

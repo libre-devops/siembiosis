@@ -46,6 +46,13 @@ az storage blob upload --auth-mode login --account-name <account> --container-na
 az storage blob upload --auth-mode login --account-name <account> --container-name defender --file mdatp_onboard.json
 ```
 
+To send events to Sentinel, pack the app from [04-to-sentinel](../04-to-sentinel/README.md#events) and upload
+it to the `splunk` container too:
+
+```sh
+tar -czf siembiosis_events.tgz -C stacks/04-to-sentinel/splunk-server siembiosis_events
+```
+
 **3. Start Splunk and Defender.** `accept_splunk_terms` says that you accept
 [Splunk's General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html).
 
@@ -70,6 +77,9 @@ Its `events_rule_id` output says which files the agent reads.
 export TF_VAR_events_rule_id=<id>
 just apply splunk
 ```
+
+To save money, switch the VM off between tests with `az vm deallocate`. Start it again before the next
+apply or destroy: Azure refuses to change a VM that is off, and the run stops with a 409.
 
 To add a file later, upload it and restart Splunk with `systemctl restart splunk`, through Azure's run
 command. Splunk Web listens on the VM alone, and this stack builds no way to open it in a browser.

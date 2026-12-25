@@ -94,15 +94,16 @@ files, so something else has to. On Linux, a line in `/etc/tmpfiles.d/siembiosis
 d /var/siembiosis/events 0750 splunk splunk 3d
 ```
 
-**2. Add the destination, then the rulesets.** The destination is
-[splunk-server/outputs.conf](splunk-server/outputs.conf). The rulesets are made in Splunk Web, under
-Settings, Data, Ingest Actions: one for each sourcetype to send, with a **Route to Destination** rule
-that sends to `siembiosis` and to **Default Destination**.
+**2. Install the app** in [splunk-server/siembiosis_events](splunk-server/siembiosis_events/default). It is
+three short files: the folder, a ruleset that sends it a copy of an event, and the sourcetypes that take
+the ruleset. List yours in its [props.conf](splunk-server/siembiosis_events/default/props.conf), then install
+it as you would any other app, and restart Splunk. The events are still indexed in Splunk as before.
 
-> [!WARNING]
-> With `siembiosis` on its own, Splunk stops indexing those events. And while a ruleset names a
-> destination that does not exist, Splunk stops taking in anything at all, so add the destination first
-> and delete it last.
+- It needs Splunk Enterprise 9.3 or later.
+- Put it on the heavy forwarders or on the indexers, not on both. A ruleset runs on each, and every event
+  would be sent twice.
+- Remove the app whole. While a ruleset names a destination that is not there, Splunk stops taking in
+  anything at all.
 
 **3. Pick a sender.**
 
@@ -137,7 +138,7 @@ certificate and its private key as `siembiosis.pfx`, which only Vector's user ca
 | --- | --- |
 | `TimeGenerated` | The event's time, as Splunk read it |
 | `SourceType`, `Source`, `HostName` | Splunk's `sourcetype`, `source` and `host` |
-| `SplunkIndex` | Splunk's `index`, only when the ruleset has a **Set Index** rule |
+| `SplunkIndex` | Splunk's `index`, which it writes only when a ruleset sets one |
 | `Event` | The event as Splunk has it, whole |
 | `Computer` | The server that sent it |
 

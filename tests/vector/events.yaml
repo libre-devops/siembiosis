@@ -13,7 +13,7 @@ tests:
         conditions:
           - type: vrl
             source: |
-              assert_eq!(.time, "1767225600.123")
+              assert_eq!(.time, 1767225600.123)
               assert_eq!(.host, "web01")
               assert_eq!(.source, "/var/log/secure")
               assert_eq!(.sourcetype, "linux_secure")
@@ -23,19 +23,19 @@ tests:
               assert!(is_string(.Computer))
               assert!(!exists(.message))
 
-  - name: a time given as text, and no index
+  - name: an event with no index
     inputs:
       - insert_at: splunk_events
         type: log
         log_fields:
           file: a.ndjson
-          message: '{"time":"1767225601","host":"fw01","source":"tcp:514","sourcetype":"cisco:asa","event":"%ASA-4-106023: Deny tcp"}'
+          message: '{"time":1767225601,"host":"fw01","source":"tcp:514","sourcetype":"cisco:asa","event":"%ASA-4-106023: Deny tcp"}'
     outputs:
       - extract_from: splunk_events
         conditions:
           - type: vrl
             source: |
-              assert_eq!(.time, "1767225601")
+              assert_eq!(.time, 1767225601)
               assert!(is_null(.index))
 
   - name: a multi-line event stays one event

@@ -167,7 +167,7 @@ run "the_agent_is_given_a_folder_for_every_month" {
   command = plan
 
   assert {
-    condition     = length(local.event_files) == 60 && local.event_files[0] == "/var/siembiosis/events/year=2026/month=01/*/*" && local.event_files[59] == "/var/siembiosis/events/year=2030/month=12/*/*"
+    condition     = length(local.event_files) == 60 && local.event_files[0] == "/var/siembiosis/events/year=2026/month=01/*/*.ndjson" && local.event_files[59] == "/var/siembiosis/events/year=2030/month=12/*/*.ndjson"
     error_message = "Five years, a month at a time, with a wildcard only for the day and the file."
   }
 
@@ -185,7 +185,7 @@ run "a_folder_on_windows" {
   }
 
   assert {
-    condition     = local.event_files[0] == "D:\\siembiosis\\events\\year=2026\\month=01\\*\\*"
+    condition     = local.event_files[0] == "D:\\siembiosis\\events\\year=2026\\month=01\\*\\*.ndjson"
     error_message = "A Windows path keeps its own separators all the way down."
   }
 }
