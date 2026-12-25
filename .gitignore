@@ -23,6 +23,10 @@ override.tf
 *.lic
 *.License
 
+# Defender's onboarding file joins a machine to a tenant
+mdatp_onboard.json
+*OnboardingPackage*.zip
+
 # Keys and certificates
 *.key
 *.pem

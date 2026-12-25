@@ -1,0 +1,192 @@
+# Plans the Splunk server with every provider mocked: no Azure sign-in and nothing created.
+
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      subscription_id = "00000000-0000-0000-0000-000000000000"
+      tenant_id       = "00000000-0000-0000-0000-000000000000"
+      object_id       = "00000000-0000-0000-0000-000000000000"
+    }
+  }
+}
+mock_provider "azapi" {}
+mock_provider "random" {}
+mock_provider "time" {}
+mock_provider "tls" {}
+
+# The module checks its settings against each other once the VM's id is known. A plan cannot know it
+# yet, which a test counts as a failure.
+override_module {
+  target = module.defender_server_licence
+}
+
+run "nothing_can_reach_the_server" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name, rule in module.nsg.security_rules : (
+        name == "AllowSplunkToPrivateEndpointsInbound"
+        && rule.source_address_prefix == local.vm_subnet_prefix
+        && rule.destination_address_prefix == local.endpoints_subnet_prefix
+      ) if rule.direction == "Inbound" && rule.access == "Allow"
+    ])
+    error_message = "The only way in that the security group allows is the VM's own to the private endpoints."
+  }
+
+  assert {
+    condition     = module.nsg.security_rules["DenyAllInbound"].access == "Deny"
+    error_message = "Everything else inbound is denied, other machines in the network included."
+  }
+
+  assert {
+    condition     = toset(keys(module.nsg.subnet_association_ids)) == toset([local.vm_subnet_name, local.endpoints_subnet_name])
+    error_message = "The security group is on both subnets."
+  }
+
+  assert {
+    condition     = alltrue([for name, nic in module.vm.network_interfaces : alltrue([for ip in nic.ip_configuration : ip.public_ip_address_id == null])])
+    error_message = "The VM has no public address of its own."
+  }
+}
+
+run "the_vault_and_the_files_are_closed_by_default" {
+  command = plan
+
+  assert {
+    condition     = local.public_side_open == false
+    error_message = "With no admin_ip_rules neither has a public side."
+  }
+
+  assert {
+    condition     = toset(keys(module.private_endpoints.names)) == toset(["blob", "vault"])
+    error_message = "The VM reaches both over private endpoints."
+  }
+}
+
+run "your_address_opens_them_to_you" {
+  command = plan
+
+  variables {
+    admin_ip_rules = ["203.0.113.7"]
+  }
+
+  assert {
+    condition     = local.public_side_open == true
+    error_message = "An address in admin_ip_rules opens the public side, to that address."
+  }
+}
+
+run "an_address_range_is_refused" {
+  command = plan
+
+  variables {
+    admin_ip_rules = ["203.0.113.0/24"]
+  }
+
+  expect_failures = [var.admin_ip_rules]
+}
+
+# Starting Splunk accepts its terms, and Defender's server licence costs money, so neither happens
+# until someone says so.
+run "splunk_and_defender_wait_to_be_asked" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(local.start_script, "touch /etc/siembiosis/splunk-terms-accepted") && strcontains(local.start_script, "systemctl disable --now splunk.service")
+    error_message = "Splunk does not start until its terms are accepted."
+  }
+
+  assert {
+    condition     = !strcontains(local.start_script, "siembiosis-defender") && length(module.defender_server_licence) == 0
+    error_message = "Defender is neither installed nor licensed until it is asked for."
+  }
+}
+
+run "splunk_starts_once_its_terms_are_accepted" {
+  command = plan
+
+  variables {
+    accept_splunk_terms = true
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "touch /etc/siembiosis/splunk-terms-accepted\nsystemctl enable splunk.service\nsystemctl start --no-block splunk.service")
+    error_message = "Accepting the terms writes the file the service waits for, then starts it."
+  }
+
+  assert {
+    condition     = length(module.defender_server_licence) == 0
+    error_message = "Splunk alone brings no Defender licence."
+  }
+}
+
+run "defender_brings_its_licence" {
+  command = plan
+
+  variables {
+    defender_enabled = true
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "/usr/local/sbin/siembiosis-defender") && length(module.defender_server_licence) == 1
+    error_message = "Defender is installed, and the VM gets a server licence."
+  }
+}
+
+run "a_subscription_with_the_plan_keeps_it" {
+  command = plan
+
+  variables {
+    defender_enabled                = true
+    defender_server_licence_enabled = false
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "/usr/local/sbin/siembiosis-defender") && length(module.defender_server_licence) == 0
+    error_message = "Defender is installed and the subscription's own plan is left alone."
+  }
+}
+
+run "the_vm_is_built_with_its_scripts_and_no_secret" {
+  command = plan
+
+  # The vault's address goes into what the VM is built with, and a plan does not know it yet.
+  override_module {
+    target          = module.key_vault
+    override_during = plan
+    outputs = {
+      ids        = { "kv-sym-uks-default-12b93" = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-002/providers/Microsoft.KeyVault/vaults/kv-sym-uks-default-12b93" }
+      vault_uris = { "kv-sym-uks-default-12b93" = "https://kv-sym-uks-default-12b93.vault.azure.net/" }
+    }
+  }
+
+  assert {
+    condition = startswith(local.cloud_init, "#cloud-config\n") && toset([for file in yamldecode(local.cloud_init).write_files : file.path]) == toset([
+      "/etc/siembiosis/settings.json",
+      "/etc/systemd/system/splunk.service",
+      "/usr/local/sbin/siembiosis",
+      "/usr/local/sbin/siembiosis-certificate",
+      "/usr/local/sbin/siembiosis-defender",
+    ])
+    error_message = "Three scripts, Splunk's service and the settings file."
+  }
+
+  assert {
+    condition     = length(local.cloud_init) < 40000
+    error_message = "Azure takes 64 KB of custom data, base64 included."
+  }
+
+  assert {
+    condition = alltrue([
+      for text in [var.splunk_image, "--publish 127.0.0.1:8000:8000", "--publish 127.0.0.1:8089:8089", "ConditionPathExists=/etc/siembiosis/splunk-terms-accepted"] :
+      strcontains(local.cloud_init, text)
+    ])
+    error_message = "Splunk runs from the pinned image, listens on the VM alone and waits for its terms."
+  }
+
+  assert {
+    condition     = length(local.key_vault_name) <= 24 && length(local.storage_account_name) <= 24
+    error_message = "Azure allows 24 characters for each of these names."
+  }
+}

@@ -1,0 +1,93 @@
+variable "cost_centre" {
+  description = "Cost centre, for the tag module."
+  type        = string
+  default     = "soc"
+}
+
+variable "defender_storage_enabled" {
+  description = "Also build a storage account for Defender to stream to. Use it when Defender cannot reach an event hub that is closed to the internet: a storage account can let Microsoft's trusted services in and nobody else."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "deployed_branch" {
+  description = "Branch this was deployed from, for the tag module."
+  type        = string
+  default     = "local"
+}
+
+variable "deployed_repo" {
+  description = "Repository this was deployed from, for the tag module."
+  type        = string
+  default     = "siembiosis"
+}
+
+variable "event_hub_keys_enabled" {
+  description = "Let the Event Hubs namespace take its shared access keys as well as Microsoft Entra ID sign-ins. Splunk never needs them."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "event_hub_public_network_access_enabled" {
+  description = "Let the Event Hubs namespace be reached from the internet, by whoever signs in with a role on it. When false, only private endpoints and Microsoft's trusted services get through."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "loc" {
+  description = "Short region code used in resource names."
+  type        = string
+  default     = "uks"
+}
+
+variable "location" {
+  description = "Azure region for every resource in the stack."
+  type        = string
+  default     = "uksouth"
+}
+
+variable "owner" {
+  description = "Owner, for the tag module."
+  type        = string
+  default     = "soc"
+}
+
+variable "private_endpoint" {
+  description = "Give Splunk a private endpoint to the event hub: the subnet to put it in, and the virtual network that resolves its name. For the server 02-splunk builds, use that stack's private_endpoint_network output. Set private_dns_zone_id when your network team already keeps a privatelink.servicebus.windows.net zone, and the stack makes none. Null (the default) makes no private endpoint."
+  type = object({
+    subnet_id           = string
+    virtual_network_id  = optional(string)
+    private_dns_zone_id = optional(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.private_endpoint == null || try(var.private_endpoint.virtual_network_id != null || var.private_endpoint.private_dns_zone_id != null, false)
+    error_message = "Set virtual_network_id, or private_dns_zone_id when you already keep the zone: without one of them the hub's name does not resolve to the private endpoint."
+  }
+}
+
+variable "short" {
+  description = "Short prefix used in resource names, for the organisation or the project."
+  type        = string
+  default     = "sym"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{2,4}$", var.short))
+    error_message = "short must be 2 to 4 lowercase letters or digits."
+  }
+}
+
+variable "splunk_certificate" {
+  description = "The public certificate Splunk signs in with, as PEM text. Whoever runs Splunk makes the pair and keeps the private key. Null leaves the app registration without one, so nothing can sign in as it."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.splunk_certificate == null || (can(regex("-----BEGIN CERTIFICATE-----", var.splunk_certificate)) && !can(regex("PRIVATE KEY", var.splunk_certificate)))
+    error_message = "splunk_certificate is the public certificate alone, in PEM. The private key stays with Splunk."
+  }
+}

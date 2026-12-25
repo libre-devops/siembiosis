@@ -1,14 +1,80 @@
 # 02-splunk
 
-**Not built yet.** A Splunk machine to prove the routes against. Leave this stack out if you already
-have Splunk.
+A Splunk server to prove the routes against. Leave this stack out if you already have Splunk.
 
-It will hold:
+It stands in for a server on your own premises. Nothing on the internet can reach it: it has no
+public address, and the security group lets nothing in. It goes out through a NAT gateway.
 
-- One Linux VM in its own network, with no inbound access from the internet.
-- Splunk Enterprise in Splunk's own container, on your licence or its built-in trial.
-- The relay that `04-to-sentinel` uses: rsyslog and Azure Monitor Agent.
-- Microsoft Defender, so that the VM's own process events are what the Defender stream carries.
+## What it deploys
 
-Splunk's add-ons and licence never go in the repository. The VM reads them from private storage with
-its managed identity.
+| What | Module | Notes |
+| --- | --- | --- |
+| Resource group `rg-<short>-<loc>-<env>-002` | `libre-devops/rg/azurerm` | Holds everything below. |
+| Network, security group, NAT gateway | `libre-devops/network`, `nsg`, `nat-gateway` and `public-ip` | One subnet for the VM, one for private endpoints. |
+| VM `vm-<short>-<loc>-<env>-002` | `libre-devops/linux-vm/azurerm` | Ubuntu 24.04. Splunk runs in [Splunk's own container](https://github.com/splunk/docker-splunk), pinned by digest. |
+| Storage account | `libre-devops/storage-account/azurerm` | Two containers for the files you upload. No shared keys. |
+| Key Vault | `libre-devops/keyvault/azurerm` | Splunk's administrator password, and an SSH key that Azure requires and nothing uses. |
+| Defender for Servers Plan 1, on this VM only | `libre-devops/defender-for-cloud-resources/azapi` | Only with `defender_enabled`. |
+
+The VM reads the files and the password as its own managed identity, over private endpoints.
+
+The syslog relay that `04-to-sentinel` uses is still to come.
+
+## Use it
+
+Splunk's software and licence are never in this repository, and neither is Defender's onboarding file.
+You bring them:
+
+- [Splunk Add-on for Microsoft Security](https://splunkbase.splunk.com/app/6207), 5.1.0 or later.
+- Your Splunk licence, if you have one. Without it Splunk runs on its 60-day trial.
+- `mdatp_onboard.json`, if you want the VM's own events in Defender. In the Defender portal, go to
+  Settings, Endpoints, Onboarding, and choose Linux Server and a configuration management tool.
+
+**1. Build the server.** `admin_ip_rules` lets your address through to the Key Vault and the storage
+account.
+
+```sh
+export TF_VAR_admin_ip_rules='["203.0.113.7"]'   # your own public address
+just apply splunk
+```
+
+**2. Upload the files,** each to its own container. The account's name is in the stack's outputs.
+
+```sh
+az storage blob upload --auth-mode login --account-name <account> --container-name splunk --file <add-on>.tgz
+az storage blob upload --auth-mode login --account-name <account> --container-name splunk --file <licence>
+az storage blob upload --auth-mode login --account-name <account> --container-name defender --file mdatp_onboard.json
+```
+
+**3. Start Splunk and Defender.** `accept_splunk_terms` says that you accept
+[Splunk's General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html).
+
+```sh
+export TF_VAR_accept_splunk_terms=true TF_VAR_defender_enabled=true
+just apply splunk
+```
+
+**4. Get the certificate** Splunk's add-ons sign in to Microsoft with. The VM made it on its first
+boot, and its private key never leaves the VM.
+
+```sh
+just certificate
+```
+
+[03-to-splunk](../03-to-splunk/README.md) takes it from there.
+
+To add a file later, upload it and restart Splunk with `systemctl restart splunk`, through Azure's run
+command. Splunk Web listens on the VM alone, and this stack builds no way to open it in a browser.
+
+## Settings
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `accept_splunk_terms` | `false` | Splunk does not start until this is `true`. |
+| `defender_enabled` | `false` | Installs Defender for Endpoint and onboards the VM. |
+| `defender_server_licence_enabled` | `true` | With `defender_enabled`, a server licence for this VM. It is charged by the hour. A Microsoft 365 licence [does not cover servers](https://learn.microsoft.com/en-us/defender-endpoint/minimum-requirements#licensing-requirements). Set it to `false` if your subscription has a Defender for Servers plan. |
+| `admin_ip_rules` | none | Addresses that reach the Key Vault and the storage account. An apply that makes the secrets needs yours. |
+| `address_space` | `10.60.0.0/24` | The network's range. |
+| `vm_size` | `Standard_D4s_v5` | Splunk asks for 4 vCPUs. Check your quota first. |
+| `splunk_image` | Splunk 10.4.6 | By digest. |
+| `short`, `loc`, `location` | `sym`, `uks`, `uksouth` | The names and the region. |

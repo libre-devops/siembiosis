@@ -1,0 +1,68 @@
+locals {
+  env = terraform.workspace
+
+  resource_group_name   = "rg-${var.short}-${var.loc}-${local.env}-002"
+  vnet_name             = "vnet-${var.short}-${var.loc}-${local.env}-002"
+  nsg_name              = "nsg-${var.short}-${var.loc}-${local.env}-002"
+  nat_gateway_name      = "ng-${var.short}-${var.loc}-${local.env}-002"
+  public_ip_name        = "pip-${var.short}-${var.loc}-${local.env}-002"
+  ssh_key_name          = "ssh-${var.short}-${var.loc}-${local.env}-002"
+  vm_name               = "vm-${var.short}-${var.loc}-${local.env}-002"
+  vm_subnet_name        = "snet-splunk"
+  endpoints_subnet_name = "snet-private-endpoints"
+
+  # Every Azure customer shares these two names, so each ends in a few characters worked out from the
+  # subscription: the same on every run, and different for the next person.
+  unique               = substr(sha256(data.azurerm_client_config.current.subscription_id), 0, 5)
+  key_vault_name       = "kv-${var.short}-${var.loc}-${local.env}-${local.unique}"
+  storage_account_name = "sa${var.short}${var.loc}${local.env}${local.unique}"
+
+  # The vault and the storage account have a public side only while an address is allowed through it.
+  public_side_open = length(var.admin_ip_rules) > 0
+
+  vm_subnet_prefix        = cidrsubnet(var.address_space, 1, 0)
+  endpoints_subnet_prefix = cidrsubnet(var.address_space, 1, 1)
+
+  password_secret = "splunk-admin-password"
+
+  # The private addresses the VM reaches: the vault for one password, the account for its files.
+  private_dns_zones = {
+    vault = "privatelink.vaultcore.azure.net"
+    blob  = "privatelink.blob.core.windows.net"
+  }
+
+  # What the VM is built with. Nothing in it is secret, and changing it replaces the VM.
+  cloud_init = "#cloud-config\n${yamlencode({
+    package_update = true
+    packages       = ["docker.io"]
+    write_files = [
+      { path = "/usr/local/sbin/siembiosis", permissions = "0755", content = file("${path.module}/vm/siembiosis.py") },
+      { path = "/usr/local/sbin/siembiosis-certificate", permissions = "0755", content = file("${path.module}/vm/siembiosis-certificate.sh") },
+      { path = "/usr/local/sbin/siembiosis-defender", permissions = "0755", content = file("${path.module}/vm/siembiosis-defender.sh") },
+      { path = "/etc/systemd/system/splunk.service", permissions = "0644", content = templatefile("${path.module}/vm/splunk.service.tftpl", { image = var.splunk_image }) },
+      { path = "/etc/siembiosis/settings.json", permissions = "0644", content = jsonencode({
+        storage_account = local.storage_account_name
+        vault_uri       = module.key_vault.vault_uris[local.key_vault_name]
+        password_secret = local.password_secret
+      }) },
+    ]
+    runcmd = [
+      ["systemctl", "daemon-reload"],
+      ["/usr/local/sbin/siembiosis-certificate"],
+    ]
+  })}"
+
+  # What the VM is told each time one of the two switches changes.
+  start_script = join("\n", concat(
+    ["set -eu", "cloud-init status --wait > /dev/null || true"],
+    var.defender_enabled ? ["/usr/local/sbin/siembiosis-defender"] : [],
+    var.accept_splunk_terms ? [
+      "touch /etc/siembiosis/splunk-terms-accepted",
+      "systemctl enable splunk.service",
+      "systemctl start --no-block splunk.service",
+      ] : [
+      "systemctl disable --now splunk.service",
+      "rm -f /etc/siembiosis/splunk-terms-accepted",
+    ],
+  ))
+}

@@ -1,0 +1,19 @@
+output "defender_stream_target" {
+  description = "Where Defender streams to: resource ids for scripts/defender_stream.py."
+  value = {
+    event_hub_namespace_id = module.event_hubs.namespace_ids[local.namespace_name]
+    event_hub_name         = local.defender_hub
+    storage_account_id     = one(module.defender_storage[*].ids[local.storage_account_name])
+  }
+}
+
+output "splunk_settings" {
+  description = "What the Splunk team types into the Splunk Add-on for Microsoft Security. None of it is secret."
+  value = {
+    tenant_id           = data.azurerm_client_config.current.tenant_id
+    client_id           = module.splunk_app.client_ids[local.app_name]
+    event_hub_namespace = "${local.namespace_name}.servicebus.windows.net"
+    event_hub_name      = local.defender_hub
+    consumer_group      = local.consumer_group
+  }
+}

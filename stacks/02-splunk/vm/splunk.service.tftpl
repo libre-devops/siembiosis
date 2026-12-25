@@ -1,0 +1,34 @@
+[Unit]
+Description=Splunk Enterprise, in Splunk's own container
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+# Written when accept_splunk_terms is true. Without it Splunk does not start.
+ConditionPathExists=/etc/siembiosis/splunk-terms-accepted
+StartLimitIntervalSec=0
+
+[Service]
+RuntimeDirectory=siembiosis
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/local/sbin/siembiosis splunk
+ExecStartPre=-/usr/bin/docker rm --force splunk
+ExecStartPre=/usr/bin/docker pull --quiet ${image}
+# Splunk listens on this server only. Its settings and indexes are in the two volumes.
+ExecStart=/usr/bin/docker run --rm --name splunk --hostname splunk \
+  --env-file /run/siembiosis/splunk.env \
+  --env SPLUNK_START_ARGS=--accept-license \
+  --env SPLUNK_GENERAL_TERMS=--accept-sgt-current-at-splunk-com \
+  --volume splunk-etc:/opt/splunk/etc \
+  --volume splunk-var:/opt/splunk/var \
+  --volume /opt/siembiosis/splunk:/tmp/siembiosis:ro \
+  --publish 127.0.0.1:8000:8000 \
+  --publish 127.0.0.1:8089:8089 \
+  ${image}
+ExecStop=/usr/bin/docker stop --time 120 splunk
+TimeoutStartSec=1800
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

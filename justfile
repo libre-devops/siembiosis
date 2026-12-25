@@ -2,7 +2,7 @@
 # Run `just` to list the recipes, and `just tools` to see which of the tools they need are here.
 #
 # The checks need bash, Python 3, Terraform (through tfenv or tenv, or the version .terraform-version
-# names on PATH), tflint, trivy, gitleaks and PowerShell 7. None of them signs in to Azure: each stack
+# names on PATH), tflint, trivy, gitleaks, shellcheck and PowerShell 7. None of them signs in to Azure: each stack
 # is initialised without its backend, and nothing is planned or applied. They walk stacks/*/, so a new
 # stack needs no change here, and a folder that is only a README yet is passed over.
 #
@@ -21,6 +21,10 @@ tflint_config := justfile_directory() / ".tflint.hcl"
 # sets it, or `just workspace=tst plan`.
 workspace := env_var_or_default("TF_WORKSPACE", "dev")
 
+# What the resource names start with, when you change them from the stacks' defaults.
+short := env_var_or_default("TF_VAR_short", "sym")
+loc := env_var_or_default("TF_VAR_loc", "uks")
+
 # draw.io's own exporter, packaged to run with no screen, pinned by digest. Renovate moves it.
 # renovate: datasource=docker depName=docker.io/rlespinasse/drawio-export
 drawio_export := "docker.io/rlespinasse/drawio-export:v4.60.0@sha256:2c133c2bbb42ba97fb3c8aca83fd62be3927fef8c7caeba2673d4092b7f6c578"
@@ -37,7 +41,7 @@ default:
 # Which of the tools the recipes need are on this machine, and at what version.
 [group('start here')]
 tools:
-    @for tool in bash python3 terraform tflint trivy gitleaks pwsh az "{{ container }}"; do \
+    @for tool in bash python3 terraform tflint trivy gitleaks shellcheck pwsh az "{{ container }}"; do \
       if command -v "$tool" > /dev/null 2>&1; then \
         case "$tool" in \
           terraform) version="$(terraform version 2>&1 || true)" ;; \
@@ -111,6 +115,11 @@ test: check
 test-scripts:
     python3 -m unittest discover -s tests/scripts
 
+# shellcheck over the shell scripts, which run on the Splunk VM.
+[group('check')]
+shell:
+    git ls-files '*.sh' | xargs shellcheck
+
 # PSScriptAnalyzer over the PowerShell scripts: an error or a warning fails.
 [group('check')]
 pwsh-analyze:
@@ -136,7 +145,7 @@ links:
 
 # Everything CI checks.
 [group('check')]
-ci: check lint scan test test-scripts pwsh-analyze secrets dashes links
+ci: check lint scan test test-scripts shell pwsh-analyze secrets dashes links
 
 # Export every page of each diagram in docs/diagrams as an SVG GitHub shows, with the diagram embedded so draw.io still opens it.
 [group('housekeeping')]
@@ -169,6 +178,15 @@ apply stack="all": (_stack "apply" stack)
 [doc('Plan and destroy a stack, or all of them in reverse. Example: just workspace=tst destroy all')]
 [group('deploy')]
 destroy stack="all": (_stack "destroy" stack)
+
+# Read over Azure's run command, since nothing can connect to the VM. The private key stays on it.
+[doc('Print the public certificate the Splunk VM made for itself, for 03-to-splunk')]
+[group('deploy')]
+certificate:
+    @az vm run-command invoke --command-id RunShellScript --only-show-errors \
+      --resource-group "rg-{{ short }}-{{ loc }}-{{ workspace }}-002" --name "vm-{{ short }}-{{ loc }}-{{ workspace }}-002" \
+      --scripts 'cat /etc/siembiosis/siembiosis.crt.pem' --query 'value[0].message' --output tsv \
+      | sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p'
 
 # Stop when the Terraform on PATH is not the one .terraform-version names.
 _terraform-version:

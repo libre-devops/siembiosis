@@ -176,6 +176,10 @@ jobs:
       - name: Run the script tests
         run: python3 -m unittest discover -s tests/scripts
 
+      # shellcheck comes with the runner. These are the scripts that run on the Splunk VM.
+      - name: shellcheck over the shell scripts
+        run: git ls-files '*.sh' | xargs shellcheck
+
       # PSScriptAnalyzer comes with the runner's PowerShell. An error or a warning fails.
       - name: PSScriptAnalyzer over the PowerShell scripts
         shell: pwsh
