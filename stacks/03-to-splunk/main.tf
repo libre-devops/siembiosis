@@ -39,7 +39,7 @@ module "splunk_app" {
 
 # Pinned to the GitHub tag: the Terraform Registry cannot publish this module at present.
 module "event_hubs" {
-  source = "git::https://github.com/libre-devops/terraform-azurerm-event-hubs.git?ref=5.2.0"
+  source = "git::https://github.com/libre-devops/terraform-azurerm-event-hubs.git?ref=5.2.1"
 
   resource_group_id = module.rg.ids[local.resource_group_name]
   location          = var.location
@@ -51,9 +51,10 @@ module "event_hubs" {
       public_network_access_enabled = var.event_hub_public_network_access_enabled
 
       # Trusted services stay allowed when the public side is shut. Azure Monitor is one of them, and
-      # sends the Sentinel tables; Defender is not on the list.
+      # sends the Sentinel tables; Defender is not on the list. With the public side shut the default
+      # action has nothing left to decide, and the provider takes Deny only with a list of addresses.
       network_rulesets = {
-        default_action                 = var.event_hub_public_network_access_enabled ? "Allow" : "Deny"
+        default_action                 = "Allow"
         public_network_access_enabled  = var.event_hub_public_network_access_enabled
         trusted_service_access_enabled = true
       }

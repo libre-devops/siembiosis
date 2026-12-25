@@ -290,7 +290,7 @@ module "vm" {
 # look at the subscription's own plan needs the VM's id before the VM exists, so it is off.
 module "defender_server_licence" {
   source  = "libre-devops/defender-for-cloud-resources/azapi"
-  version = "~> 4.1"
+  version = "~> 4.1, >= 4.1.1"
   count   = var.defender_enabled && var.defender_server_licence_enabled ? 1 : 0
 
   resource_pricings                = { splunk = { resource_id = module.vm.ids[local.vm_name] } }

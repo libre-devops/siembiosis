@@ -48,6 +48,8 @@ python3 -m pip install azure-eventhub azure-identity
 python3 scripts/read_hub.py --namespace <namespace>.servicebus.windows.net --hub evh-defender
 ```
 
+Once the hubs are closed to the internet, run it from the network with the private endpoint.
+
 **4. Give the Splunk team** the `splunk_settings` output. In the Splunk Add-on for Microsoft Security
 they add an account with their certificate, a Microsoft 365 Defender Incidents input, and a Microsoft
 Defender Event Hub input.
@@ -60,7 +62,7 @@ export TF_VAR_sentinel_tables='["AuditLogs", "SigninLogs"]'
 just apply to-splunk
 ```
 
-A new rule takes about half an hour to start, and it sends what arrives from then on, never what is
+A new rule can take half an hour to start, and it sends what arrives from then on, never what is
 already in the table. [Some tables cannot be exported](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-data-export#unsupported-tables),
 and Azure charges for each GB that is. The Splunk team reads `evh-sentinel` with the Splunk Add-on for
 Microsoft Cloud Services: an Azure account with the same certificate, and an Azure Event Hub input that
@@ -74,7 +76,7 @@ you destroy the stack: Defender keeps the setting when its hub is gone.
 | Variable | Default | Use |
 | --- | --- | --- |
 | `splunk_certificate` | none | The public certificate, as PEM text. Nothing can sign in as the app without it. |
-| `event_hub_public_network_access_enabled` | `true` | `false` leaves only private endpoints and Microsoft's trusted services. |
+| `event_hub_public_network_access_enabled` | `true` | `false` leaves only private endpoints and Microsoft's trusted services. Defender's events and the Sentinel tables still arrive. |
 | `event_hub_retention_days` | `7` | How long a hub keeps an event, and so how long Splunk can be down without losing one. |
 | `sentinel_tables` | none | The Sentinel tables to send. A table Splunk writes to is refused. |
 | `private_endpoint` | none | The subnet and network Splunk reaches the hubs from. `02-splunk` has an output for it. |
