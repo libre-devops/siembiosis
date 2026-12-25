@@ -57,18 +57,6 @@ variable "short" {
   }
 }
 
-variable "splunk_events_first_year" {
-  description = "The first of the five years of folders the agent reads. An event goes in the folder of its own date, so an older one than this is not sent."
-  type        = number
-  default     = 2026
-  nullable    = false
-
-  validation {
-    condition     = var.splunk_events_first_year >= 2026 && floor(var.splunk_events_first_year) == var.splunk_events_first_year
-    error_message = "splunk_events_first_year is a year, 2026 or later."
-  }
-}
-
 variable "splunk_events_folder" {
   description = "The folder on the Splunk server that Splunk writes events to, as a full path. On Windows, something like C:\\siembiosis\\events."
   type        = string

@@ -48,8 +48,12 @@ locals {
       { path = "/usr/local/sbin/siembiosis-defender", permissions = "0755", content = file("${path.module}/vm/siembiosis-defender.sh") },
       { path = "/etc/systemd/system/splunk.service", permissions = "0644", content = templatefile("${path.module}/vm/splunk.service.tftpl", { image = var.splunk_image, events_folder = local.events_folder }) },
       # The user Splunk's container runs as owns the folder. Splunk never deletes what it writes there, so
-      # systemd does after three days.
-      { path = "/etc/tmpfiles.d/siembiosis.conf", permissions = "0644", content = "d ${local.events_folder} 0750 41812 41812 3d\n" },
+      # systemd does after three days. It leaves the month folders alone, even empty ones.
+      { path = "/etc/tmpfiles.d/siembiosis.conf", permissions = "0644", content = <<-EOT
+        d ${local.events_folder} 0750 41812 41812 3d
+        X ${local.events_folder}/year=*/month=*
+      EOT
+      },
       { path = "/etc/siembiosis/settings.json", permissions = "0644", content = jsonencode({
         storage_account = local.storage_account_name
         key_vault       = local.key_vault_name
@@ -59,6 +63,8 @@ locals {
     runcmd = [
       ["systemctl", "daemon-reload"],
       ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/siembiosis.conf"],
+      # Azure Monitor Agent logs two errors a second for each month it looks for and does not find.
+      ["bash", "-c", "install -d -o 41812 -g 41812 -m 0700 ${local.events_folder}/year={2026..2035}{,/month={01..12}}"],
       ["/usr/local/sbin/siembiosis-certificate"],
     ]
   })}"

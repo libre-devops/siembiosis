@@ -31,11 +31,12 @@ locals {
   event_table = "SplunkEvents_CL"
 
   event_columns = [
-    { name = "TimeGenerated", type = "datetime", description = "When the event happened, as Splunk read it." },
+    { name = "TimeGenerated", type = "datetime", description = "EventTime, or when the event arrived if that is over two days later." },
+    { name = "EventTime", type = "datetime", description = "When the event happened, as Splunk read it." },
     { name = "SourceType", type = "string", description = "The Splunk sourcetype." },
     { name = "Source", type = "string", description = "The file, port or input the event came from." },
     { name = "HostName", type = "string", description = "The host the event came from." },
-    { name = "SplunkIndex", type = "string", description = "The Splunk index, when Splunk's ruleset sets one." },
+    { name = "SplunkIndex", type = "string", description = "The Splunk index, when the input names one." },
     { name = "Event", type = "string", description = "The event itself, as Splunk read it." },
     { name = "Computer", type = "string", description = "The server that sent the event here." },
   ]

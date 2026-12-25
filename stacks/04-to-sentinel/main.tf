@@ -139,7 +139,8 @@ module "events_rule" {
 
       data_sources = {
         log_files = [
-          { name = "splunk-events", streams = [local.event_stream], file_patterns = local.event_files, format = "json" }
+          for year, files in local.event_files :
+          { name = "splunk-events-${year}", streams = [local.event_stream], file_patterns = files, format = "json" }
         ]
       }
 
@@ -182,13 +183,5 @@ module "vector_writes_events" {
       principal_type = "ServicePrincipal"
       role_names     = ["Monitoring Metrics Publisher"]
     }
-  }
-}
-
-# The agent stops reading when the last month listed is over, and says nothing.
-check "the_rule_lists_the_months_to_come" {
-  assert {
-    condition     = timecmp(plantimestamp(), "${local.event_years[length(local.event_years) - 1]}-07-01T00:00:00Z") < 0
-    error_message = "The rule for Splunk's events lists its folders month by month, up to December ${local.event_years[length(local.event_years) - 1]}. Raise splunk_events_first_year and apply again before then."
   }
 }

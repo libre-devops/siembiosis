@@ -167,8 +167,13 @@ run "the_agent_is_given_a_folder_for_every_month" {
   command = plan
 
   assert {
-    condition     = length(local.event_files) == 60 && local.event_files[0] == "/var/siembiosis/events/year=2026/month=01/*/*.ndjson" && local.event_files[59] == "/var/siembiosis/events/year=2030/month=12/*/*.ndjson"
-    error_message = "Five years, a month at a time, with a wildcard only for the day and the file."
+    condition     = local.event_files["2026"][0] == "/var/siembiosis/events/year=2026/month=01/*/*.ndjson" && local.event_files["2035"][11] == "/var/siembiosis/events/year=2035/month=12/*/*.ndjson"
+    error_message = "Ten years, a month at a time, with a wildcard only for the day and the file."
+  }
+
+  assert {
+    condition     = length(local.event_files) <= 10 && alltrue([for files in values(local.event_files) : length(files) == 12])
+    error_message = "Azure refuses a rule with more than ten sources, and a source with more than 20 patterns."
   }
 
   assert {
@@ -185,7 +190,7 @@ run "a_folder_on_windows" {
   }
 
   assert {
-    condition     = local.event_files[0] == "D:\\siembiosis\\events\\year=2026\\month=01\\*\\*.ndjson"
+    condition     = local.event_files["2026"][0] == "D:\\siembiosis\\events\\year=2026\\month=01\\*\\*.ndjson"
     error_message = "A Windows path keeps its own separators all the way down."
   }
 }
@@ -260,7 +265,7 @@ run "the_rule_fills_the_table_01_platform_makes" {
 
   # 01-platform's own tests hold the table to the same list.
   assert {
-    condition     = toset(regexall("(?m)^    ([A-Za-z]+)(?: =|,?$)", local.event_transform_kql)[*][0]) == toset(["TimeGenerated", "SourceType", "Source", "HostName", "SplunkIndex", "Event", "Computer"])
+    condition     = toset(regexall("(?m)^    ([A-Za-z]+)(?: =|,?$)", local.event_transform_kql)[*][0]) == toset(["TimeGenerated", "EventTime", "SourceType", "Source", "HostName", "SplunkIndex", "Event", "Computer"])
     error_message = "Azure refuses a rule whose columns are not the table's."
   }
 

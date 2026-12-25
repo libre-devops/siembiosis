@@ -1,6 +1,8 @@
 source
+| extend EventTime = datetime(1970-01-01) + ['time'] * 1s
 | project
-    TimeGenerated = iif(isnull(['time']), TimeGenerated, datetime(1970-01-01) + ['time'] * 1s),
+    TimeGenerated = iif(isnull(EventTime), TimeGenerated, EventTime),
+    EventTime,
     SourceType = sourcetype,
     Source = ['source'],
     HostName = host,

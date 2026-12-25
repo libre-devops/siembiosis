@@ -49,6 +49,12 @@ class SplunkApp(unittest.TestCase):
         self.assertEqual((settings["format"], settings["compression"], settings["partitionBy"]), ("ndjson", "none", "day"))
         self.assertEqual(settings["format.ndjson.index_time_fields"], "false")
 
+    def test_a_folder_is_made_for_every_month_the_agent_looks_for(self):
+        first, end = re.search(r"for year in range\((\d+), (\d+)\)", (STACK / "locals.tf").read_text(encoding="utf-8")).groups()
+        years = f"year={{{first}..{int(end) - 1}}}"
+        for made in (STACK / "README.md", STACK.parent / "02-splunk/locals.tf"):
+            self.assertIn(years, made.read_text(encoding="utf-8"), f"{made}: the agent logs two errors a second for each month without a folder")
+
     def test_a_full_disk_does_not_stop_splunk(self):
         self.assertEqual(self.outputs["rfs:siembiosis"]["dropEventsOnUploadError"], "true")
 

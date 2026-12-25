@@ -11,7 +11,7 @@ tables they land in.
 | Resource group `rg-<short>-<loc>-<env>-004` | `libre-devops/rg/azurerm` | Holds everything below. |
 | Logic App `logic-<short>-<loc>-<env>-004` | `libre-devops/logic-app-workflow/azapi` | Takes Splunk's webhook and writes the alert to `SplunkAlerts_CL`. Its runs are logged to the workspace. |
 | `Monitoring Metrics Publisher` on the alerts' rule | `libre-devops/role-assignment/azurerm` | For the Logic App's managed identity, which can write alerts and do nothing else. |
-| Analytics rule `Splunk alert` | `libre-devops/sentinel-alert-rule/azurerm` | Runs every minute and raises an incident for each alert. |
+| Analytics rule `Splunk alert` | `libre-devops/sentinel-alert-rule/azurerm` | Runs every minute. Each of Splunk's alerts becomes a Sentinel alert with an incident. |
 | Analytics rule `Splunk alert not written` | `libre-devops/sentinel-alert-rule/azurerm` | Raises an incident when the Logic App could not write an alert. |
 | Data collection rule `dcr-<short>-<loc>-<env>-004` | `libre-devops/data-collection/azurerm` | Says which files Azure Monitor Agent reads on a Splunk server, and shapes each line into `SplunkEvents_CL`. |
 | `Monitoring Metrics Publisher` on the events' rule | `libre-devops/role-assignment/azurerm` | Only with `vector_identity`. |
@@ -39,13 +39,18 @@ address. It is signed, so hand it over as you would a password. On each alert th
 - add the **Webhook** action with that address
 - set it to trigger **For each result**, because the webhook only ever sends the first one.
 
-They also put the address on Splunk's allow list, in `alert_actions.conf`:
+They also turn on Splunk's allow list with this address in it, so no alert can call any other. It goes
+in `etc/apps/alert_webhook/local/alert_actions.conf`:
 
 ```ini
 [webhook]
 enable_allowlist = true
 allowlist.sentinel = <webhook_allow_list>
 ```
+
+[Splunk's manual](https://help.splunk.com/en/splunk-enterprise/alert-and-respond/alerting-manual/10.4/manage-alert-and-alert-action-permissions/configure-webhook-allow-list)
+puts it in `etc/system/local`. There Splunk 10.4.6 ignored it and called any address at all, because the
+webhook app's own default comes first.
 
 If the address leaks, make a new one and hand that over. The old one stops working at once.
 
@@ -73,9 +78,13 @@ Without that, Splunk could read an incident back, raise an alert on it, and star
 
 ### Limits
 
-- Up to 30 alerts a minute get an incident each. Past that, the first 29 do and the 30th covers the rest.
-- The Logic App tries to write an alert for about an hour and a half before it gives up. Then
-  `Splunk alert not written` fires, and resubmitting the run in its run history sends the alert again.
+- Up to 30 alerts a minute stand alone. Past that, the first 29 do and the 30th covers the rest.
+- A new workspace is in the Defender portal from the start, and there
+  [Defender decides](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender) which alerts make
+  one incident. Three users failing to sign in to one host came as three alerts in one incident.
+- While Azure is busy or out of reach, the Logic App tries to write an alert for about an hour and a half.
+  When Azure refuses it, the run fails at once. `Splunk alert not written` fires either way, and
+  resubmitting the run in its run history sends the alert again.
 - Splunk sends an alert once. If it cannot reach the Logic App at all, nothing in Azure knows about it:
   look for `sendmodalert` errors in Splunk's `_internal` index.
 
@@ -86,13 +95,23 @@ same server reads the folder and posts the lines to Azure over HTTPS. Nothing ne
 network. Splunk and both senders come for Windows as well as Linux, though only Linux is tested here.
 Splunk Cloud Platform cannot write files, so there it takes a heavy forwarder of your own.
 
-**1. Make the folder** where events are parsed, which is a heavy forwarder, or an indexer if there is
-none. Splunk's user writes to it and nobody else needs more than to read it. Splunk never deletes these
-files, so something else has to. On Linux, a line in `/etc/tmpfiles.d/siembiosis.conf` does both:
+**1. Make the folders** where events are parsed, which is a heavy forwarder, or an indexer if there is
+none. They belong to Splunk's user. Splunk never deletes what it writes, so something else has to: on
+Linux, two lines in `/etc/tmpfiles.d/siembiosis.conf` clear files out after three days.
 
 ```text
 d /var/siembiosis/events 0750 splunk splunk 3d
+X /var/siembiosis/events/year=*/month=*
 ```
+
+```sh
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/siembiosis.conf
+sudo -u splunk mkdir -p /var/siembiosis/events/year={2026..2035}/month={01..12}
+```
+
+Azure Monitor Agent looks for every month once a second, and logs two errors for each folder it does not
+find. Without the last command, that log grows by more than a gigabyte a day. The `X` line keeps the
+clean-up from taking the empty folders away.
 
 **2. Install the app** in [splunk-server/siembiosis_events](splunk-server/siembiosis_events/default). It is
 three short files: the folder, a ruleset that sends it a copy of an event, and the sourcetypes that take
@@ -113,7 +132,8 @@ it as you would any other app, and restart Splunk. The events are still indexed 
 | The server needs | [Azure Arc](https://learn.microsoft.com/en-us/azure/azure-arc/servers/overview), unless it is in Azure, and [the agent](https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-manage) | [Vector](https://vector.dev/docs/setup/installation/) |
 | You set | `splunk_server_ids` | `vector_identity` |
 
-For the agent, give the stack the server's resource id. The agent fetches the rule by itself.
+For the agent, give the stack the server's resource id. The agent fetches the rule by itself, and starts
+with the events written after that.
 
 ```sh
 export TF_VAR_splunk_server_ids='{"hf01": "<resource id>"}'
@@ -132,13 +152,29 @@ terraform -chdir=stacks/04-to-sentinel output -json vector_settings > siembiosis
 Copy that file and [splunk-server/vector.yaml](splunk-server/vector.yaml) to `/etc/vector`, with the
 certificate and its private key as `siembiosis.pfx`, which only Vector's user can read.
 
+```sh
+openssl pkcs12 -export -in <certificate and key>.pem -out siembiosis.pfx -passout pass:
+```
+
+Splunk lets no other user read the files it writes. The agent runs as root, so it can. Vector needs this
+in `/etc/systemd/system/vector.service.d/siembiosis.conf`, then `systemctl daemon-reload` and a restart:
+
+```ini
+[Service]
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+```
+
+Vector starts with everything in the folder, so do not put it on a server whose agent has sent the same
+files.
+
 ### What the table holds
 
 | Column | Comes from |
 | --- | --- |
-| `TimeGenerated` | The event's time, as Splunk read it |
+| `EventTime` | The event's time, as Splunk read it |
+| `TimeGenerated` | The same, unless the event is over two days old. Azure takes no time that old, so it is then the time it arrived |
 | `SourceType`, `Source`, `HostName` | Splunk's `sourcetype`, `source` and `host` |
-| `SplunkIndex` | Splunk's `index`, which it writes only when a ruleset sets one |
+| `SplunkIndex` | Splunk's `index`. Empty when the input names none, which is Splunk's default index |
 | `Event` | The event as Splunk has it, whole |
 | `Computer` | The server that sent it |
 
@@ -146,8 +182,8 @@ To filter events out or to split one into columns, change [splunk-event.kql](que
 
 ### Limits
 
-- Splunk files an event under its own date, and Azure Monitor Agent takes no wildcard for a year or a
-  month. So the rule lists every month for five years, starting in January of `splunk_events_first_year`. The
+- Splunk files an event under its own date, and a rule for Azure Monitor Agent takes no wildcard for a
+  year or a month. So the rule lists every month from 2026 to 2035, which is as many as Azure allows. The
   agent passes over an event dated outside them.
 - Never send a sourcetype that came from Microsoft. It would go round for ever, and both sides charge for it.
 
@@ -160,7 +196,6 @@ To filter events out or to split one into columns, change [splunk-event.kql](que
 | `splunk_server_ids` | none | The servers whose Azure Monitor Agent reads the events folder. |
 | `vector_identity` | none | The app registration Vector signs in as. |
 | `splunk_events_folder` | `/var/siembiosis/events` | The folder, as a full path. A Windows path works too. |
-| `splunk_events_first_year` | `2026` | The first of the five years of folders the agent reads. |
 | `short`, `loc`, `location` | `sym`, `uks`, `uksouth` | The names and the region. Keep them the same as in `01-platform`. |
 
 [The design](../../docs/design.md#splunk-to-sentinel) says how each route works, and what is still to
