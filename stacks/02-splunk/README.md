@@ -26,6 +26,8 @@ Splunk's software and licence are never in this repository, and neither is Defen
 You bring them:
 
 - [Splunk Add-on for Microsoft Security](https://splunkbase.splunk.com/app/6207), 5.1.0 or later.
+- [Splunk Add-on for Microsoft Cloud Services](https://splunkbase.splunk.com/app/3110), if you want Sentinel's
+  tables in Splunk.
 - Your Splunk licence, if you have one. Without it Splunk runs on its 60-day trial.
 - `mdatp_onboard.json`, if you want the VM's own events in Defender. In the Defender portal, go to
   Settings, Endpoints, Onboarding, and choose Linux Server and a configuration management tool.

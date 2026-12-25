@@ -9,8 +9,7 @@ Five routes in two directions. Three rules decided how each one works:
   in Terraform. Whatever carries the data only carries it.
 - **A managed identity where the products allow one**, then a certificate, then a client secret.
 
-Some of this has run and some has not: see [Proven so far](#proven-so-far) and
-[Still to prove](#still-to-prove).
+Most of this has run: see [Proven so far](#proven-so-far) and [Still to prove](#still-to-prove).
 
 ![The five routes, and what carries each one](diagrams/export/siembiosis-Routes.svg)
 
@@ -53,7 +52,8 @@ has limits:
 
 - It sends the first result only, so set the alert to trigger once for each result.
 - It has a URL and no sign-in. The Logic App's URL is signed, and its callers are limited by address.
-- The URL has to be on Splunk's webhook allow list.
+- Splunk Enterprise lets it call any address at all until you
+  [turn on its allow list](../stacks/04-to-sentinel/README.md#alerts). Splunk Cloud Platform has the list on.
 
 **Events.** Splunk Enterprise's
 [Ingest Actions](https://help.splunk.com/en/data-management/onboard-data-to-splunk-enterprise/get-data-in/10.6/improve-the-data-input-process/use-ingest-actions-to-improve-the-data-input-process)
@@ -99,8 +99,8 @@ has to.
 | Route | What gets in the way | What to do |
 | --- | --- | --- |
 | Incidents to Splunk | Microsoft Graph and Entra ID are public addresses | Send Splunk's HTTPS out through your proxy, which the add-on supports |
-| Raw Defender events to Splunk | Defender is not on Event Hubs' list of [trusted services](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-ip-filtering#trusted-microsoft-services), so a closed hub may refuse it | If it does, stream to a [storage account](https://learn.microsoft.com/en-us/defender-xdr/streaming-api-storage) that is closed to all but trusted services |
-| Sentinel tables to Splunk | Data export cannot reach a closed hub | Turn on the trusted services exception, which covers Azure Monitor. Splunk reads the hub through a private endpoint |
+| Raw Defender events to Splunk | A closed hub lets in only [trusted services](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-ip-filtering#trusted-microsoft-services), and Microsoft's list of them leaves Defender out | Close it with the trusted services exception on: Defender's events got in all the same. Watch that they keep coming, and if they stop, stream to a [storage account](https://learn.microsoft.com/en-us/defender-xdr/streaming-api-storage) instead |
+| Sentinel tables to Splunk | Data export cannot reach a closed hub | The same exception covers Azure Monitor. Splunk reads both hubs through a private endpoint |
 | Splunk alerts to Sentinel | Splunk has to find and reach the Logic App's private address | A private endpoint over VPN or ExpressRoute, with its DNS zone forwarded from on-premises |
 | Splunk events to Sentinel | The sender needs a way out to Azure | HTTPS through your proxy. [Azure Arc gateway](https://learn.microsoft.com/en-us/azure/azure-arc/servers/arc-gateway) cuts Arc's list to seven addresses, and Azure Monitor Agent adds the workspace's own |
 
@@ -118,22 +118,24 @@ A Splunk alert whose result quotes such an incident is kept in the table and rai
 
 ## Proven so far
 
-On 25 December 2026, in Azure and a Microsoft 365 E5 tenant, from a server on a private network. Splunk
-itself was not running, so a script signed in with Splunk's certificate in its place.
+On 25 December 2026, in Azure and a Microsoft 365 E5 tenant, with Splunk 10.4.6 on a server in a private
+network. Splunk's add-ons were not there, so on the first three routes a script used Splunk's certificate in
+their place.
 
-- Splunk's identity reads incidents from Microsoft Graph, Sentinel's own included. Graph refuses it users
-  and sign-in logs.
-- The same identity reads the Defender hub over a private endpoint, with the hub's shared keys off.
-- Defender accepts a stream to a hub whose shared keys are off, and
-  [a script](../scripts/defender_stream.py) can set that stream through Defender's API.
-- The certificate is made on the server, and its private key has never left it.
+| Route | What happened |
+| --- | --- |
+| Incidents to Splunk | The certificate read incidents from Microsoft Graph, Sentinel's own included. Graph refused it users and sign-in logs |
+| Raw Defender events to Splunk | Defender's tables held 2,764 events from the server for one 49-minute stretch. The hub had all of them, once each. They took one to two and a half minutes |
+| Sentinel tables to Splunk | Three tables reached their hub, the first of them three minutes after the rule was made |
+| Splunk alerts to Sentinel | A scheduled search with three results became three alerts in one High incident, with the user, host and address of each, five and a half minutes later. A caller from another address was refused. An alert that quoted the incident raised nothing |
+| Splunk events to Sentinel | The server lost its way out to Azure for ten minutes. Both senders delivered all 40 events written around that time, once each. Lines of 10,000 characters, accents, Japanese and JSON arrived whole |
+
+The hubs had their shared keys off all along, and for the last part public access off too.
 
 ## Still to prove
 
-- Defender's events arriving in a hub with its shared keys off, and then with public access off too.
-- Data export into a hub with its shared keys off.
-- Splunk's add-ons signing in with the certificate.
-- The app that has Splunk write the files, and Azure Monitor Agent reading five years of folders.
-- Vector posting to the same rule the agent reads from, and either of them on Windows.
-- One marked event each way, arriving once and whole.
-- Splunk down, and Azure out of reach, for ten minutes each.
+- Splunk's add-ons signing in with the certificate, and one marked event of each kind in Splunk's index.
+- Splunk down for ten minutes, and nothing missing when it is back.
+- Azure Monitor Agent on a server outside Azure, through Azure Arc.
+- Either sender on Windows.
+- Alerts through Logic App Standard, on a private address.

@@ -26,8 +26,8 @@ Splunk, and alerts and raw events go from Splunk to Sentinel. Each route signs i
 identity where the products allow one.
 
 > [!NOTE]
-> **Early days.** All five routes are written, and their tests pass with Azure mocked. Two of the four
-> stacks have run in Azure, and nothing has run against Splunk yet.
+> All five routes have run in Azure. Splunk's two add-ons have not been tried yet, so on the three routes
+> into Splunk a script read the data in their place.
 > [Proven so far](docs/design.md#proven-so-far) keeps the list.
 
 ## Routes
@@ -37,22 +37,22 @@ identity where the products allow one.
 | What moves | How it gets there | State |
 | --- | --- | --- |
 | Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph | Sign-in proven, add-on still to try |
-| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it | Applied, no events through it yet |
-| Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it | Built, not applied yet |
-| Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident | Built, not applied yet |
-| Splunk events, to Sentinel | Splunk writes them to a folder, and Azure Monitor Agent or Vector sends them on to `SplunkEvents_CL` | Built, not applied yet |
+| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it | Proven as far as the hub, add-on still to try |
+| Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it | Proven as far as the hub, add-on still to try |
+| Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident | Proven |
+| Splunk events, to Sentinel | Splunk writes them to a folder, and Azure Monitor Agent or Vector sends them on to `SplunkEvents_CL` | Proven on Linux, with both |
 
 [docs/design.md](docs/design.md) covers each one: what signs in with what, what the Splunk team is
 asked to do, and what changes in a private network.
 
 ## Stacks
 
-| Stack | What it holds | State |
-| --- | --- | --- |
-| [01-platform](stacks/01-platform/README.md) | The Sentinel workspace, the tables Splunk's alerts and events land in, and the endpoint they go through | Built, not applied yet |
-| [02-splunk](stacks/02-splunk/README.md) | A Splunk server to test against. Leave it out if you have Splunk | Applied, Splunk not started yet |
-| [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk | Applied without the Sentinel tables |
-| [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel | Built, not applied yet |
+| Stack | What it holds |
+| --- | --- |
+| [01-platform](stacks/01-platform/README.md) | The Sentinel workspace, the tables Splunk's alerts and events land in, and the endpoint they go through |
+| [02-splunk](stacks/02-splunk/README.md) | A Splunk server to test against. Leave it out if you have Splunk |
+| [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk |
+| [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel |
 
 ## Check it
 
