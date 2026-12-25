@@ -78,7 +78,8 @@ Without that, Splunk could read an incident back, raise an alert on it, and star
 
 ### Limits
 
-- Up to 30 alerts a minute stand alone. Past that, the first 29 do and the 30th covers the rest.
+- Up to 30 alerts a minute stand alone. Past that, 29 do and the 30th lists them all: 40 results at once came
+  as 29 alerts of one result and one of 40.
 - A new workspace is in the Defender portal from the start, and there
   [Defender decides](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender) which alerts make
   one incident. Three users failing to sign in to one host came as three alerts in one incident.
