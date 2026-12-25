@@ -1,0 +1,37 @@
+# Terraform's working files and any state or plan on this machine. Each stack's
+# .terraform.lock.hcl is kept, so every init gets the providers that were checked.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan*
+crash.log
+crash.*.log
+
+# A local backend for a plan on your own machine: each stack commits backend_override.tf.example.
+backend_override.tf
+override.tf
+*_override.tf
+
+# Variable values can hold names and ids of a real estate.
+*.tfvars
+*.tfvars.json
+
+# Splunk's software, add-ons and licences are never committed: download them from Splunk.
+*.spl
+*.tgz
+*.lic
+*.License
+
+# Keys and certificates
+*.key
+*.pem
+*.pfx
+*.p12
+
+__pycache__/
+
+# Editors and systems
+.vscode/
+.idea/
+.DS_Store

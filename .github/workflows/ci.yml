@@ -1,0 +1,230 @@
+# The offline checks, on every pull request and on main: formatting, then each stack initialised
+# without its backend and validated, tflint, trivy and its tests, then the scripts' tests, the house
+# style and a secret scan. Nothing here signs in to Azure. The same checks run on your own machine
+# with `just ci`.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Each tool is pinned by version and by the SHA-256 of its release download, so CI runs what was
+# reviewed rather than whatever is newest that day. Renovate moves each version; move its hash with
+# it, from the release's checksums file.
+env:
+  # renovate: datasource=github-releases depName=terraform-linters/tflint
+  TFLINT_VERSION: 0.66.0
+  # tflint_linux_amd64.zip
+  TFLINT_SHA256: 22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e
+  # renovate: datasource=github-releases depName=aquasecurity/trivy
+  TRIVY_VERSION: 0.77.0
+  # trivy_<version>_Linux-64bit.tar.gz
+  TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+  # renovate: datasource=github-releases depName=gitleaks/gitleaks
+  GITLEAKS_VERSION: 8.30.1
+  # gitleaks_<version>_linux_x64.tar.gz
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  folders:
+    name: Find the stacks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      folders: ${{ steps.find.outputs.folders }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Every folder under stacks/ that holds Terraform, so a new stack is checked with no change
+      # here, and one that is only a README yet is passed over.
+      - name: List the stacks
+        id: find
+        run: |
+          folders="$(for d in stacks/*/; do
+            if compgen -G "${d}*.tf" > /dev/null; then echo "${d%/}"; fi
+          done | jq -Rnc '[inputs]')"
+          echo "folders=${folders}" >> "$GITHUB_OUTPUT"
+          echo "Folders: ${folders}"
+
+  fmt:
+    name: Terraform fmt
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the Terraform version
+        id: terraform
+        run: echo "version=$(tr -d '[:space:]' < .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.terraform.outputs.version }}
+          terraform_wrapper: false
+
+      - name: Check every stack is formatted
+        run: terraform fmt -check -recursive stacks
+
+  terraform:
+    name: Validate, tflint, trivy and tests (${{ matrix.folder }})
+    needs: folders
+    if: needs.folders.outputs.folders != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: ${{ fromJSON(needs.folders.outputs.folders) }}
+    env:
+      # The folder name reaches the shell through the environment, never pasted into a script.
+      FOLDER: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the Terraform version
+        id: terraform
+        run: echo "version=$(tr -d '[:space:]' < .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.terraform.outputs.version }}
+          terraform_wrapper: false
+
+      # Read only: a provider missing from the committed lock file fails here, rather than CI
+      # choosing one that nobody reviewed.
+      - name: Initialise without the backend
+        run: terraform -chdir="$FOLDER" init -backend=false -input=false -lockfile=readonly
+
+      - name: Validate
+        run: terraform -chdir="$FOLDER" validate
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v${{ env.TFLINT_VERSION }}
+          checksums: ${{ env.TFLINT_SHA256 }}
+
+      - name: Install the tflint rulesets
+        env:
+          # The rulesets are GitHub release downloads; an authenticated call is not rate limited
+          # by the runner's shared address.
+          GITHUB_TOKEN: ${{ github.token }}
+        # GitHub's API sometimes answers 503 for a moment, and without another try that one answer
+        # fails the job.
+        run: |
+          for attempt in 1 2 3; do
+            tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl" && exit 0
+            echo "tflint --init failed on attempt $attempt of 3"
+            sleep $((attempt * 20))
+          done
+          exit 1
+
+      - name: tflint
+        run: tflint --chdir="$FOLDER" --config="$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: Install trivy
+        run: |
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$archive"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" trivy
+
+      - name: trivy (a HIGH or CRITICAL misconfiguration fails)
+        run: '"$RUNNER_TEMP/trivy" config --severity HIGH,CRITICAL --exit-code 1 "$FOLDER"'
+
+      # Every provider is mocked in the tests, so they plan with no Azure sign-in.
+      - name: Terraform tests, where there are some
+        run: |
+          if compgen -G "$FOLDER/tests/*.tftest.hcl" > /dev/null; then
+            terraform -chdir="$FOLDER" test
+          else
+            echo "No tests in $FOLDER."
+          fi
+
+  scripts:
+    name: Script tests and PowerShell analysis
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The scripts use the standard library only, so nothing is installed.
+      - name: Run the script tests
+        run: python3 -m unittest discover -s tests/scripts
+
+      # PSScriptAnalyzer comes with the runner's PowerShell. An error or a warning fails.
+      - name: PSScriptAnalyzer over the PowerShell scripts
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem -Path scripts -Filter *.ps1 -File |
+            ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName -Severity Error,Warning }
+          if ($found) { $found | Format-Table -AutoSize | Out-String | Write-Host; exit 1 }
+          'PSScriptAnalyzer: clean'
+
+  style:
+    name: House style (no en dashes or em dashes)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same check as just dashes, over every tracked file, the diagrams included.
+      - name: No en dash or em dash in any file
+        run: |
+          if git grep -nI -e "$(printf '\342\200\223')" -e "$(printf '\342\200\224')" -- .; then
+            echo "::error::An en dash or em dash, above. Rewrite it with a comma, a colon or brackets."
+            exit 1
+          fi
+          echo "dashes: none"
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every commit, so a secret added and later removed is still found.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan every commit
+        run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --verbose .'
