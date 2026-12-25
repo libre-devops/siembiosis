@@ -13,9 +13,9 @@ import pathlib
 import stat
 import tempfile
 import unittest
+import unittest.mock
 import urllib.error
 from contextlib import redirect_stdout
-from unittest import mock
 
 REPOSITORY = pathlib.Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPOSITORY / "stacks" / "02-splunk" / "vm" / "siembiosis.py"
@@ -69,13 +69,13 @@ class OnTheVm(unittest.TestCase):
             "SPLUNK_ENVIRONMENT": self.root / "splunk.env",
             "PAUSE_SECONDS": 0,
         }.items():
-            patch = mock.patch.object(siembiosis, name, value)
+            patch = unittest.mock.patch.object(siembiosis, name, value)
             patch.start()
             self.addCleanup(patch.stop)
 
     def run_script(self, answers, *arguments):
         azure = Azure(answers)
-        with mock.patch.object(siembiosis.urllib.request, "urlopen", azure), redirect_stdout(io.StringIO()) as printed:
+        with unittest.mock.patch.object(siembiosis.urllib.request, "urlopen", azure), redirect_stdout(io.StringIO()) as printed:
             siembiosis.main(list(arguments))
         return azure, printed.getvalue()
 
@@ -144,7 +144,7 @@ class OnTheVm(unittest.TestCase):
             self.run_script({f"{ACCOUNT}/defender?restype=container&comp=list&marker=": 404}, "defender")
 
     def test_waiting_ends(self):
-        with mock.patch.object(siembiosis, "PATIENCE_SECONDS", 0), self.assertRaisesRegex(SystemExit, "HTTP 403"):
+        with unittest.mock.patch.object(siembiosis, "PATIENCE_SECONDS", 0), self.assertRaisesRegex(SystemExit, "HTTP 403"):
             self.run_script({f"{ACCOUNT}/defender?restype=container&comp=list&marker=": 403}, "defender")
 
     def test_anything_else_is_refused(self):

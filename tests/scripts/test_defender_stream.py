@@ -10,8 +10,8 @@ import pathlib
 import sys
 import types
 import unittest
+import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
-from unittest import mock
 
 REPOSITORY = pathlib.Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPOSITORY / "scripts"))
@@ -50,7 +50,7 @@ class Defender:
 
 class Streams(unittest.TestCase):
     def run_script(self, defender, *arguments):
-        with mock.patch.object(defender_stream.subprocess, "run", defender), redirect_stdout(io.StringIO()) as printed:
+        with unittest.mock.patch.object(defender_stream.subprocess, "run", defender), redirect_stdout(io.StringIO()) as printed:
             defender_stream.main(list(arguments))
         return printed.getvalue()
 

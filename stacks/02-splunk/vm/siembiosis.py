@@ -89,6 +89,11 @@ def mirror(account, container, folder):
     return sorted(names)
 
 
+def root_only(path, flags):
+    """Open a file so that nobody but its owner, root, can read it."""
+    return os.open(path, flags, 0o600)
+
+
 def splunk_environment(names, password):
     """The lines Splunk's container reads: the administrator's password, the add-ons and the licence."""
     lines = [f"SPLUNK_PASSWORD={password}"]
@@ -114,7 +119,7 @@ def main(arguments):
     if what == "splunk":
         secret = f"https://{settings['key_vault']}.vault.azure.net/secrets/{settings['password_secret']}?api-version={VAULT_VERSION}"
         password = json.loads(get(secret, {"Authorization": f"Bearer {token('https://vault.azure.net')}"}))["value"]
-        with open(os.open(SPLUNK_ENVIRONMENT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+        with open(SPLUNK_ENVIRONMENT, "w", encoding="utf-8", opener=root_only) as file:
             file.write(splunk_environment(names, password))
 
 
