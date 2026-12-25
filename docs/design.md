@@ -114,7 +114,7 @@ A table that Splunk writes to is never exported, and a sourcetype that came from
 forwarded. Without both, one event goes round for ever, and each side charges for it.
 
 Incidents need a third rule, because Splunk reads every incident, those its own alerts raised included.
-A Splunk alert whose result quotes such an incident is kept in the table and raises nothing.
+A Splunk alert about an incident Defender already has is kept in the table and raises nothing.
 
 ## Proven so far
 
@@ -152,6 +152,7 @@ The hubs had their shared keys off all along, and for the last part public acces
 ## Still to prove
 
 - Splunk's add-ons signing in with the certificate, and one marked event of each kind in Splunk's index.
+- The rule against loops, with an incident as the add-on hands it to Splunk.
 - Splunk down for ten minutes, and nothing missing when it is back.
 - Azure Monitor Agent on a server outside Azure, through Azure Arc.
 - Either sender on Windows.

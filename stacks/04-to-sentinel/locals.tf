@@ -23,8 +23,8 @@ locals {
     local.alert_stream,
   )
 
-  # Every alert's name starts with this, and the query passes over a result that quotes it: that is what
-  # stops an incident Splunk reads back from raising the next one.
+  # Every alert's name starts with this. By the name, and by its address in Defender, the query knows an
+  # incident that Splunk read back, and passes over it.
   alert_name_prefix = "Splunk: "
   alert_query       = templatefile("${path.module}/queries/splunk-alert.kql.tftpl", { alert_name_prefix = local.alert_name_prefix })
   not_written_query = templatefile("${path.module}/queries/splunk-alert-not-written.kql.tftpl", { logic_app_name = local.logic_app_name })

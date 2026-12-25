@@ -4,9 +4,14 @@
 // urgency, it is used; otherwise the column is empty and the rule's own severity stands. The user,
 // host and address come from the fields Splunk's Common Information Model names.
 SplunkAlerts_CL
-// Splunk may read Sentinel's incidents and raise an alert on one. An alert about an incident this
-// rule raised would raise the next, for ever, so it is left in the table and goes no further.
-| where tostring(Result) !contains_cs "\"${alert_name_prefix}"
+// Splunk may read an incident from Defender and raise an alert on it. That incident is in Defender
+// already, and raising it here would send it back to Splunk as another, for ever. So it stays in the
+// table and goes no further. The name alone is not enough: Defender makes up a new one when alerts
+// from two searches meet in one incident. Only these fields count, so that nobody can hide an alert
+// by putting the words in a field they control, such as a user agent.
+| where isempty(tostring(Result.incidentWebUrl))
+| where tostring(Result.displayName) !startswith_cs "${alert_name_prefix}"
+| where tostring(Result["title"]) !startswith_cs "${alert_name_prefix}"
 | extend Urgency = tolower(coalesce(tostring(Result.urgency), tostring(Result.severity)))
 | extend
     SearchName = coalesce(SearchName, "unnamed search"),

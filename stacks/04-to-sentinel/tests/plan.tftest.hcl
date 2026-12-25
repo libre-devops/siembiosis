@@ -134,10 +134,16 @@ run "a_rule_for_each_alert_and_one_for_the_alerts_that_never_arrive" {
     error_message = "One rule raises the incidents, and one says when an alert was lost."
   }
 
-  # The rule names its alerts, and the query passes over a result that quotes that name.
+  # The query knows an incident Splunk read back by its address in Defender, and by the name this rule gave
+  # it. Defender renames an incident when alerts from two searches meet in it, so it needs the address too.
   assert {
-    condition     = strcontains(local.alert_query, "!contains_cs \"\\\"${local.alert_name_prefix}\"")
+    condition     = strcontains(local.alert_query, "isempty(tostring(Result.incidentWebUrl))") && length(regexall("!startswith_cs \"${local.alert_name_prefix}\"", local.alert_query)) == 2
     error_message = "Without this, an incident Splunk reads back could raise the next one, for ever."
+  }
+
+  assert {
+    condition     = !strcontains(local.alert_query, "tostring(Result) ")
+    error_message = "Looking in every field lets an attacker hide an alert by putting the name in one they control."
   }
 
   assert {

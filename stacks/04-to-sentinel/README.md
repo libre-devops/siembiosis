@@ -73,8 +73,10 @@ az rest --method post --body '{"keyType": "Primary"}' \
 These are the names in Splunk's Common Information Model. To use others, change
 [splunk-alert.kql.tftpl](queries/splunk-alert.kql.tftpl). Splunk does not have to change.
 
-An alert whose result quotes one of these incidents by name raises no incident. It stays in the table.
-Without that, Splunk could read an incident back, raise an alert on it, and start a loop.
+An alert about something Splunk read from Defender raises no incident: it is in Defender already, and
+raising it again would start a loop. The rule knows one by its `incidentWebUrl`, or by a `displayName` or
+`title` that starts with `Splunk: `. The alert stays in the table. If you do want an incident for one, leave
+those fields out of the Splunk search's result.
 
 ### Limits
 
@@ -82,7 +84,9 @@ Without that, Splunk could read an incident back, raise an alert on it, and star
   as 29 alerts of one result and one of 40.
 - A new workspace is in the Defender portal from the start, and there
   [Defender decides](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender) which alerts make
-  one incident. Three users failing to sign in to one host came as three alerts in one incident.
+  one incident. Three users failing to sign in to one host came as three alerts in one incident. Alerts
+  from two searches about one host were joined as well, and the incident lost its name: it became
+  "Suspicious activity incident".
 - While Azure is busy or out of reach, the Logic App tries to write an alert for about an hour and a half.
   When Azure refuses it, the run fails at once. Either way `Splunk alert not written` fires within about
   20 minutes, and resubmitting the run in its run history sends the alert again. If the Logic App had lost
