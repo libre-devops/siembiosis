@@ -176,7 +176,7 @@ run "the_vm_is_built_with_its_scripts_and_no_secret" {
   }
 
   assert {
-    condition     = alltrue([for name in [local.key_vault_name, local.storage_account_name] : length(replace(name, "default", "dev")) <= 24])
-    error_message = "Azure allows 24 characters for each of these names. CI plans in the default workspace, whose name is longer than an environment's."
+    condition     = length(local.key_vault_name) <= 24 && length(local.storage_account_name) <= 24
+    error_message = "Azure allows 24 characters for each of these names."
   }
 }

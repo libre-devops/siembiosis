@@ -16,7 +16,8 @@ locals {
   # subscription: the same on every run, and different for the next person.
   unique = join("", [for i in range(4) : substr("abcdefghijklmnop", parseint(substr(sha256(data.azurerm_client_config.current.subscription_id), i, 1), 16), 1)])
 
-  key_vault_name       = "kv-${var.short}-${var.loc}-${local.env}-${local.unique}-002"
+  # A vault's name has 24 characters at most, so a longer workspace name is cut to three.
+  key_vault_name       = "kv-${var.short}-${var.loc}-${substr(local.env, 0, 3)}-${local.unique}-002"
   storage_account_name = "sa${var.short}${var.loc}${local.env}${local.unique}002"
 
   # The vault and the storage account have a public side only while an address is allowed through it.
