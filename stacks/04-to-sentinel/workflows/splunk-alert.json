@@ -1,0 +1,101 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "logs_ingestion_uri": {
+      "type": "String"
+    }
+  },
+  "triggers": {
+    "When_a_Splunk_alert_fires": {
+      "type": "Request",
+      "kind": "Http",
+      "description": "Splunk's webhook posts here. A body that is not a Splunk alert gets a 400 and starts no run; an alert gets a 202 at once, since Splunk sends each one only once and does not wait. Runs can be searched by Splunk's search id.",
+      "inputs": {
+        "method": "POST",
+        "schema": {
+          "type": "object",
+          "required": [
+            "sid",
+            "result"
+          ],
+          "properties": {
+            "sid": {
+              "type": "string",
+              "minLength": 1
+            },
+            "search_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "app": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "owner": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "results_link": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "result": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "operationOptions": "EnableSchemaValidation",
+      "correlation": {
+        "clientTrackingId": "@{coalesce(triggerBody()?['sid'], 'refused')}"
+      }
+    }
+  },
+  "actions": {
+    "Write_the_alert": {
+      "type": "Http",
+      "description": "Posts the alert to the data collection rule, as the Logic App's managed identity. The names are Splunk's own: the rule's KQL renames them. A busy or unreachable endpoint is tried again for over an hour.",
+      "inputs": {
+        "method": "POST",
+        "uri": "@parameters('logs_ingestion_uri')",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": [
+          {
+            "received": "@{utcNow()}",
+            "run_id": "@{workflow().run.name}",
+            "sid": "@triggerBody()?['sid']",
+            "search_name": "@triggerBody()?['search_name']",
+            "app": "@triggerBody()?['app']",
+            "owner": "@triggerBody()?['owner']",
+            "results_link": "@triggerBody()?['results_link']",
+            "result": "@triggerBody()?['result']"
+          }
+        ],
+        "authentication": {
+          "type": "ManagedServiceIdentity",
+          "audience": "https://monitor.azure.com"
+        },
+        "retryPolicy": {
+          "type": "exponential",
+          "count": 12,
+          "interval": "PT15S",
+          "minimumInterval": "PT10S",
+          "maximumInterval": "PT15M"
+        }
+      },
+      "runAfter": {}
+    }
+  },
+  "outputs": {}
+}

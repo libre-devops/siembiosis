@@ -1,0 +1,36 @@
+// One incident for each alert Splunk raised.
+//
+// Splunk's webhook carries no severity. When the search returns one, as Enterprise Security's do in
+// urgency, it is used; otherwise the column is empty and the rule's own severity stands. The user,
+// host and address come from the fields Splunk's Common Information Model names.
+SplunkAlerts_CL
+// Splunk may read Sentinel's incidents and raise an alert on one. An alert about an incident this
+// rule raised would raise the next, for ever, so it is left in the table and goes no further.
+| where tostring(Result) !contains_cs "\"${alert_name_prefix}"
+| extend Urgency = tolower(coalesce(tostring(Result.urgency), tostring(Result.severity)))
+| extend
+    SearchName = coalesce(SearchName, "unnamed search"),
+    Product = "Splunk",
+    AlertSeverity = case(
+        Urgency in ("critical", "high"), "High",
+        Urgency == "medium", "Medium",
+        Urgency == "low", "Low",
+        Urgency in ("info", "informational"), "Informational",
+        ""),
+    AccountName = tostring(Result.user),
+    HostName = coalesce(tostring(Result.dest), tostring(Result.host)),
+    IpAddress = coalesce(tostring(Result.src_ip), iff(isnull(parse_ipv4(tostring(Result.src))), "", tostring(Result.src)))
+| project
+    TimeGenerated,
+    SearchName,
+    SearchId,
+    App,
+    Owner,
+    ResultsLink,
+    Result,
+    RunId,
+    Product,
+    AlertSeverity,
+    AccountName,
+    HostName,
+    IpAddress

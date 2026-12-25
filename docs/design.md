@@ -32,8 +32,9 @@ hunting tables to an Event Hub, and the same add-on reads it. The app registrati
 
 **Sentinel tables.** A Log Analytics
 [data export rule](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-data-export) sends
-the tables you list to Event Hubs in the workspace's region. The
-[Splunk Add-on for Microsoft Cloud Services](https://splunkbase.splunk.com/app/3110) reads them, as the
+the tables you list to an Event Hub in the workspace's region, from the moment it starts and nothing
+older. The
+[Splunk Add-on for Microsoft Cloud Services](https://splunkbase.splunk.com/app/3110) reads it, as the
 same app registration.
 
 If the Splunk team cannot install an add-on, a Sentinel playbook can post incidents to Splunk's HTTP
@@ -44,7 +45,9 @@ Event Collector instead. The collector's token is then a secret, kept in Key Vau
 **Alerts.** Each alert the Splunk team picks gets a webhook to a Logic App. The Logic App adds the
 time and its run id, and posts the alert to the
 [Logs Ingestion API](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview)
-with its managed identity. An analytics rule on `SplunkAlerts_CL` raises the incident.
+with its managed identity. An analytics rule on `SplunkAlerts_CL` raises the incident, with the severity
+and the user, host and address the Splunk search returned. A second rule raises one when an alert could
+not be written.
 [Splunk's webhook](https://help.splunk.com/en/splunk-enterprise/alert-and-respond/alerting-manual/10.6/configure-alert-actions/use-a-webhook-alert-action)
 has limits:
 
@@ -107,6 +110,9 @@ Monitor resource on that DNS, so it is an option and not the default.
 
 A table that Splunk writes to is never exported, and a sourcetype that came from Microsoft is never
 forwarded. Without both, one event goes round for ever, and each side charges for it.
+
+Incidents need a third rule, because Splunk reads every incident, those its own alerts raised included.
+A Splunk alert whose result quotes such an incident is kept in the table and raises nothing.
 
 ## Still to prove
 

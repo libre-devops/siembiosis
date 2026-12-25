@@ -26,7 +26,7 @@ Splunk, and alerts and raw events go from Splunk to Sentinel. Each route signs i
 identity where the products allow one.
 
 > [!NOTE]
-> **Early days.** Three stacks are written, and their tests pass with Azure mocked. Nothing here has
+> **Early days.** Four stacks are written, and their tests pass with Azure mocked. Nothing here has
 > run against Azure, Defender or Splunk yet. The tables below say what is built.
 
 ## Routes
@@ -37,8 +37,8 @@ identity where the products allow one.
 | --- | --- | --- |
 | Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph | App registration built |
 | Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it | Built, not applied yet |
-| Sentinel tables, to Splunk | A data export rule sends them to Event Hubs, and Splunk's add-on for Microsoft Cloud Services reads those | Designed |
-| Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL` | Table and ingestion rule built |
+| Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it | Built, not applied yet |
+| Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident | Built, not applied yet |
 | Splunk events, to Sentinel | Splunk sends syslog to a relay, and Azure Monitor Agent sends it on | Designed |
 
 [docs/design.md](docs/design.md) covers each one: what signs in with what, what the Splunk team is
@@ -50,8 +50,8 @@ asked to do, and what changes in a private network.
 | --- | --- | --- |
 | [01-platform](stacks/01-platform/README.md) | The Sentinel workspace, `SplunkAlerts_CL`, and the endpoint and rule that fill it | Built, not applied yet |
 | [02-splunk](stacks/02-splunk/README.md) | A Splunk server to test against. Leave it out if you have Splunk | Built, not applied yet |
-| [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk | Defender half built, not applied yet |
-| [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel | Not built |
+| [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk | Built, not applied yet |
+| [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel | Alerts' half built, not applied yet |
 
 ## Check it
 
