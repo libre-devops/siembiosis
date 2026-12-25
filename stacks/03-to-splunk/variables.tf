@@ -37,6 +37,18 @@ variable "event_hub_public_network_access_enabled" {
   nullable    = false
 }
 
+variable "event_hub_retention_days" {
+  description = "How many days each hub keeps an event, which is how long Splunk can be down without losing one. 7, the default, is the most the Standard tier keeps, and costs no more than 1."
+  type        = number
+  default     = 7
+  nullable    = false
+
+  validation {
+    condition     = contains(range(1, 8), var.event_hub_retention_days)
+    error_message = "event_hub_retention_days must be 1 to 7."
+  }
+}
+
 variable "loc" {
   description = "Short region code used in resource names."
   type        = string
@@ -67,6 +79,18 @@ variable "private_endpoint" {
   validation {
     condition     = var.private_endpoint == null || try(var.private_endpoint.virtual_network_id != null || var.private_endpoint.private_dns_zone_id != null, false)
     error_message = "Set virtual_network_id, or private_dns_zone_id when you already keep the zone: without one of them the hub's name does not resolve to the private endpoint."
+  }
+}
+
+variable "sentinel_tables" {
+  description = "Tables of the Microsoft Sentinel workspace to send to Splunk, such as SigninLogs and AuditLogs. None by default. 01-platform has to be there first, in the same region."
+  type        = set(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for t in var.sentinel_tables : !startswith(lower(t), "splunk")])
+    error_message = "A table Splunk writes to is never sent back to Splunk: the same event would go round for ever, and both sides would charge for it."
   }
 }
 

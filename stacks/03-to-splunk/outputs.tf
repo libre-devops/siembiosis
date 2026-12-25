@@ -8,12 +8,13 @@ output "defender_stream_target" {
 }
 
 output "splunk_settings" {
-  description = "What the Splunk team types into the Splunk Add-on for Microsoft Security. None of it is secret."
+  description = "What the Splunk team types into the Splunk Add-on for Microsoft Security and, when sentinel_hub_name is set, the Splunk Add-on for Microsoft Cloud Services. None of it is secret."
   value = {
     tenant_id           = data.azurerm_client_config.current.tenant_id
     client_id           = module.splunk_app.client_ids[local.app_name]
     event_hub_namespace = "${local.namespace_name}.servicebus.windows.net"
-    event_hub_name      = local.defender_hub
+    defender_hub_name   = local.defender_hub
+    sentinel_hub_name   = contains(local.hubs, local.sentinel_hub) ? local.sentinel_hub : null
     consumer_group      = local.consumer_group
   }
 }

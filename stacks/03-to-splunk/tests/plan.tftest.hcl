@@ -27,21 +27,37 @@ override_data {
   }
 }
 
+override_data {
+  target = data.azurerm_log_analytics_workspace.sentinel
+  values = {
+    id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-001/providers/Microsoft.OperationalInsights/workspaces/log-sym-uks-default-001"
+    location = "uksouth"
+  }
+}
+
+# The export module has a check on its hub's id, which a plan does not know yet. That is a warning in a
+# plan, but a test counts it as a failure.
+override_resource {
+  target          = module.event_hubs.azurerm_eventhub.this
+  override_during = plan
+  values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-003/providers/Microsoft.EventHub/namespaces/evhns-sym-uks-default-bcld-003/eventhubs/evh-sentinel" }
+}
+
 run "one_hub_that_only_splunk_reads" {
   command = plan
 
   assert {
-    condition     = toset(keys(module.event_hubs.hub_ids)) == toset(["${local.namespace_name}/defender"])
+    condition     = toset(keys(module.event_hubs.hub_ids)) == toset(["${local.namespace_name}/evh-defender"])
     error_message = "One hub, for Defender's stream."
   }
 
   assert {
-    condition     = toset(keys(module.event_hubs.consumer_group_ids)) == toset(["${local.namespace_name}/defender/splunk"])
+    condition     = toset(keys(module.event_hubs.consumer_group_ids)) == toset(["${local.namespace_name}/evh-defender/cgrp-splunk"])
     error_message = "Splunk reads through a consumer group of its own, so that another reader never takes its place."
   }
 
   assert {
-    condition     = output.splunk_settings.event_hub_namespace == "${local.namespace_name}.servicebus.windows.net" && output.splunk_settings.consumer_group == "splunk"
+    condition     = output.splunk_settings.event_hub_namespace == "${local.namespace_name}.servicebus.windows.net" && output.splunk_settings.consumer_group == "cgrp-splunk"
     error_message = "The Splunk team is handed the names they type in."
   }
 }
@@ -52,6 +68,12 @@ run "nothing_optional_is_built_by_default" {
   assert {
     condition     = length(module.private_endpoint) == 0 && length(module.private_dns_zone) == 0 && length(module.defender_storage) == 0 && length(module.splunk_reads_the_storage) == 0
     error_message = "No private endpoint and no storage account unless they are asked for."
+  }
+
+  # Without it the stack also stands on its own, with no 01-platform.
+  assert {
+    condition     = length(module.sentinel_export) == 0 && length(data.azurerm_log_analytics_workspace.sentinel) == 0 && output.splunk_settings.sentinel_hub_name == null
+    error_message = "No Sentinel table leaves the workspace unless it is listed."
   }
 
   assert {
@@ -125,4 +147,43 @@ run "a_private_key_is_refused" {
   }
 
   expect_failures = [var.splunk_certificate]
+}
+
+run "sentinel_tables_share_a_hub_of_their_own" {
+  command = plan
+
+  variables {
+    sentinel_tables = ["AuditLogs", "SigninLogs"]
+  }
+
+  assert {
+    condition     = toset(keys(module.event_hubs.hub_ids)) == toset(["${local.namespace_name}/evh-defender", "${local.namespace_name}/evh-sentinel"])
+    error_message = "A different add-on reads each hub, so Sentinel's tables are kept apart from Defender's."
+  }
+
+  assert {
+    condition     = toset(module.sentinel_export[0].exported_tables) == toset(["AuditLogs", "SigninLogs"]) && output.splunk_settings.sentinel_hub_name == "evh-sentinel"
+    error_message = "The tables listed are sent, and no others."
+  }
+}
+
+run "a_table_splunk_fills_is_never_sent_back" {
+  command = plan
+
+  variables {
+    sentinel_tables = ["SigninLogs", "SplunkAlerts_CL"]
+  }
+
+  expect_failures = [var.sentinel_tables]
+}
+
+run "a_workspace_in_another_region_is_refused" {
+  command = plan
+
+  variables {
+    sentinel_tables = ["SigninLogs"]
+    location        = "ukwest"
+  }
+
+  expect_failures = [data.azurerm_log_analytics_workspace.sentinel]
 }
