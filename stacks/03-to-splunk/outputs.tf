@@ -7,6 +7,14 @@ output "defender_stream_target" {
   }
 }
 
+output "splunk_identity" {
+  description = "The app registration Splunk signs in as. 04-to-sentinel takes it as vector_identity, for a Splunk server without Azure Arc."
+  value = {
+    client_id = module.splunk_app.client_ids[local.app_name]
+    object_id = module.splunk_app.service_principal_object_ids[local.app_name]
+  }
+}
+
 output "splunk_settings" {
   description = "What the Splunk team types into the Splunk Add-on for Microsoft Security and, when sentinel_hub_name is set, the Splunk Add-on for Microsoft Cloud Services. None of it is secret."
   value = {

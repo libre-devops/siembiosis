@@ -1,6 +1,6 @@
-# What Splunk sends to Microsoft Sentinel: the Logic App its alerts are posted to, and the rules that
-# turn them into incidents. The table and the data collection rule are 01-platform's. The relay for
-# events is still to come.
+# What Splunk sends to Microsoft Sentinel. Its alerts are posted to a Logic App, and analytics rules turn
+# them into incidents. Its raw events are read from files on the Splunk server. The tables, and the data
+# collection rule for the alerts, are 01-platform's.
 module "tags" {
   source  = "libre-devops/tags/azurerm"
   version = "~> 4.0"
@@ -110,5 +110,85 @@ module "analytics_rules" {
       event_grouping    = { aggregation_method = "SingleAlert" }
       incident          = { create_incident_enabled = true }
     }
+  }
+}
+
+# --- Raw events ------------------------------------------------------------------------------------
+
+# Splunk writes the events its team picks to a folder on its own server, as lines of JSON. Azure Monitor
+# Agent reads the folder and signs in as the server, which outside Azure takes Azure Arc. A server without
+# Azure Arc runs Vector in its place, and Vector posts the same lines to the same rule.
+module "events_rule" {
+  source  = "libre-devops/data-collection/azurerm"
+  version = "~> 5.2"
+
+  resource_group_id = module.rg.ids[local.resource_group_name]
+  location          = var.location
+  tags              = merge(module.tags.tags, { "hidden-title" = "${local.event_table} ingestion" })
+
+  data_collection_rules = {
+    (local.events_rule_name) = {
+      description                 = "Shapes Splunk's raw events into ${local.event_table}."
+      data_collection_endpoint_id = data.azurerm_monitor_data_collection_endpoint.alerts.id
+
+      stream_declarations = {
+        (local.event_stream) = {
+          columns = [for name, type in local.event_properties : { name = name, type = type }]
+        }
+      }
+
+      data_sources = {
+        log_files = [
+          { name = "splunk-events", streams = [local.event_stream], file_patterns = local.event_files, format = "json" }
+        ]
+      }
+
+      destinations = {
+        log_analytics = [
+          { name = "sentinel", workspace_resource_id = data.azurerm_log_analytics_workspace.sentinel.id }
+        ]
+      }
+
+      data_flows = [
+        {
+          streams       = [local.event_stream]
+          destinations  = ["sentinel"]
+          transform_kql = local.event_transform_kql
+          output_stream = "Custom-${local.event_table}"
+        }
+      ]
+    }
+  }
+
+  # The agent on each of these servers fetches the rule and starts reading.
+  data_collection_rule_associations = {
+    for name, id in var.splunk_server_ids : "dcra-splunk-events-${name}" => {
+      target_resource_id = id
+      rule               = local.events_rule_name
+      description        = "Splunk's raw events, to Microsoft Sentinel."
+    }
+  }
+}
+
+module "vector_writes_events" {
+  source  = "libre-devops/role-assignment/azurerm"
+  version = "~> 5.3"
+  count   = var.vector_identity == null ? 0 : 1
+
+  role_assignments = {
+    events = {
+      scope          = module.events_rule.data_collection_rule_ids[local.events_rule_name]
+      principal_ids  = [var.vector_identity.object_id]
+      principal_type = "ServicePrincipal"
+      role_names     = ["Monitoring Metrics Publisher"]
+    }
+  }
+}
+
+# The agent stops reading when the last month listed is over, and says nothing.
+check "the_rule_lists_the_months_to_come" {
+  assert {
+    condition     = timecmp(plantimestamp(), "${local.event_years[length(local.event_years) - 1]}-07-01T00:00:00Z") < 0
+    error_message = "The rule for Splunk's events lists its folders month by month, up to December ${local.event_years[length(local.event_years) - 1]}. Raise splunk_events_first_year and apply again before then."
   }
 }

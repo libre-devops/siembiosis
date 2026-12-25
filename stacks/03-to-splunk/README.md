@@ -15,6 +15,9 @@ tables you list.
 | A private endpoint to the hubs | `libre-devops/private-endpoint/azurerm` | Only with `private_endpoint`. |
 | A storage account for Defender | `libre-devops/storage-account/azurerm` | Only with `defender_storage_enabled`. |
 
+The app registration can also send Splunk's raw events to Sentinel, from a server without Azure Arc:
+[04-to-sentinel](../04-to-sentinel/README.md#events) takes the `splunk_identity` output.
+
 The app registration and its permission need a role that can consent for the whole tenant, such as
 Privileged Role Administrator.
 

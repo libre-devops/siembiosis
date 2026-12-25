@@ -26,20 +26,21 @@ Splunk, and alerts and raw events go from Splunk to Sentinel. Each route signs i
 identity where the products allow one.
 
 > [!NOTE]
-> **Early days.** Four stacks are written, and their tests pass with Azure mocked. Nothing here has
-> run against Azure, Defender or Splunk yet. The tables below say what is built.
+> **Early days.** All five routes are written, and their tests pass with Azure mocked. Two of the four
+> stacks have run in Azure, and nothing has run against Splunk yet.
+> [Proven so far](docs/design.md#proven-so-far) keeps the list.
 
 ## Routes
 
-![Five routes. Three go from Microsoft to Splunk: incidents through Microsoft Graph, raw Defender events through an Event Hub, and Sentinel tables through a data export rule and Event Hubs. Two go from Splunk to Sentinel: alerts through a webhook and a Logic App, and events through a syslog relay.](docs/diagrams/export/siembiosis-Routes.svg)
+![Five routes. Three go from Microsoft to Splunk: incidents through Microsoft Graph, raw Defender events through an Event Hub, and Sentinel tables through a data export rule and Event Hubs. Two go from Splunk to Sentinel: alerts through a webhook and a Logic App, and events through files that a sender on the Splunk server reads.](docs/diagrams/export/siembiosis-Routes.svg)
 
 | What moves | How it gets there | State |
 | --- | --- | --- |
-| Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph | App registration built |
-| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it | Built, not applied yet |
+| Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph | Sign-in proven, add-on still to try |
+| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it | Applied, no events through it yet |
 | Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it | Built, not applied yet |
 | Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident | Built, not applied yet |
-| Splunk events, to Sentinel | Splunk sends syslog to a relay, and Azure Monitor Agent sends it on | Designed |
+| Splunk events, to Sentinel | Splunk writes them to a folder, and Azure Monitor Agent or Vector sends them on to `SplunkEvents_CL` | Built, not applied yet |
 
 [docs/design.md](docs/design.md) covers each one: what signs in with what, what the Splunk team is
 asked to do, and what changes in a private network.
@@ -48,10 +49,10 @@ asked to do, and what changes in a private network.
 
 | Stack | What it holds | State |
 | --- | --- | --- |
-| [01-platform](stacks/01-platform/README.md) | The Sentinel workspace, `SplunkAlerts_CL`, and the endpoint and rule that fill it | Built, not applied yet |
-| [02-splunk](stacks/02-splunk/README.md) | A Splunk server to test against. Leave it out if you have Splunk | Built, not applied yet |
-| [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk | Built, not applied yet |
-| [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel | Alerts' half built, not applied yet |
+| [01-platform](stacks/01-platform/README.md) | The Sentinel workspace, the tables Splunk's alerts and events land in, and the endpoint they go through | Built, not applied yet |
+| [02-splunk](stacks/02-splunk/README.md) | A Splunk server to test against. Leave it out if you have Splunk | Applied, Splunk not started yet |
+| [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk | Applied without the Sentinel tables |
+| [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel | Built, not applied yet |
 
 ## Check it
 

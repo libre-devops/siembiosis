@@ -18,10 +18,10 @@
     },
     {
       "customType": "regex",
-      "description": "The draw.io exporter the justfile's diagrams recipe runs, pinned by tag and digest under a renovate comment. Renovate moves both.",
-      "managerFilePatterns": ["/^justfile$/"],
+      "description": "The containers the recipes run (the draw.io exporter in the justfile, and Vector in its script), each pinned by tag and digest under a renovate comment. Renovate moves both.",
+      "managerFilePatterns": ["/^justfile$/", "/^scripts/check_vector\\.sh$/"],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[a-z_]+\\s*:=\\s*\"[^\"@]+:(?<currentValue>[^\"@]+)@(?<currentDigest>sha256:[a-f0-9]+)\""
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[a-z_]+\\s*:?=\\s*\"[^\"@]+:(?<currentValue>[^\"@]+)@(?<currentDigest>sha256:[a-f0-9]+)\""
       ]
     }
   ]

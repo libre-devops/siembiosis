@@ -1,0 +1,9 @@
+source
+| project
+    TimeGenerated = iif(isempty(['time']), TimeGenerated, datetime(1970-01-01) + todouble(['time']) * 1s),
+    SourceType = sourcetype,
+    Source = ['source'],
+    HostName = host,
+    SplunkIndex = ['index'],
+    Event = event,
+    Computer

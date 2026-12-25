@@ -66,6 +66,16 @@ run "the_alert_table_takes_what_splunk_sends" {
   }
 }
 
+run "the_event_table_takes_what_the_rule_sends" {
+  command = plan
+
+  # 04-to-sentinel's own tests hold its rule to the same list.
+  assert {
+    condition     = [for c in local.event_columns : "${c.name} ${c.type}"] == ["TimeGenerated datetime", "SourceType string", "Source string", "HostName string", "SplunkIndex string", "Event string", "Computer string"]
+    error_message = "The rule in 04-to-sentinel fills these columns, and Azure refuses a rule that names another."
+  }
+}
+
 run "a_prefix_the_names_cannot_take" {
   command = plan
 

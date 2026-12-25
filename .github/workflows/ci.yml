@@ -1,7 +1,7 @@
 # The offline checks, on every pull request and on main: formatting, then each stack initialised
-# without its backend and validated, tflint, trivy and its tests, then the scripts' tests, the house
-# style and a secret scan. Nothing here signs in to Azure. The same checks run on your own machine
-# with `just ci`.
+# without its backend and validated, tflint, trivy and its tests, then the scripts' tests, Vector's
+# tests of its configuration, the house style and a secret scan. Nothing here signs in to Azure. The
+# same checks run on your own machine with `just ci`.
 name: CI
 
 on:
@@ -188,6 +188,23 @@ jobs:
             ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName -Severity Error,Warning }
           if ($found) { $found | Format-Table -AutoSize | Out-String | Write-Host; exit 1 }
           'PSScriptAnalyzer: clean'
+
+  vector:
+    name: Vector configuration and tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The script pins the image by its digest.
+      - name: Vector checks and tests its configuration
+        run: scripts/check_vector.sh
+        env:
+          CONTAINER_ENGINE: docker
 
   style:
     name: House style (no en dashes or em dashes)

@@ -1,0 +1,75 @@
+# Tests for stacks/04-to-sentinel/splunk-server/vector.yaml, in Vector's own format. `just vector` runs
+# them, and siembiosis.json beside this file stands in for the settings.
+tests:
+  - name: a line keeps everything Splunk said about it
+    inputs:
+      - insert_at: splunk_events
+        type: log
+        log_fields:
+          file: /var/siembiosis/events/year=2026/month=01/day=01/a.ndjson
+          message: '{"time":1767225600.123,"host":"web01","source":"/var/log/secure","sourcetype":"linux_secure","index":"main","event":"Failed password for test.user"}'
+    outputs:
+      - extract_from: splunk_events
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.time, "1767225600.123")
+              assert_eq!(.host, "web01")
+              assert_eq!(.source, "/var/log/secure")
+              assert_eq!(.sourcetype, "linux_secure")
+              assert_eq!(.index, "main")
+              assert_eq!(.event, "Failed password for test.user")
+              assert_eq!(.FilePath, "/var/siembiosis/events/year=2026/month=01/day=01/a.ndjson")
+              assert!(is_string(.Computer))
+              assert!(!exists(.message))
+
+  - name: a time given as text, and no index
+    inputs:
+      - insert_at: splunk_events
+        type: log
+        log_fields:
+          file: a.ndjson
+          message: '{"time":"1767225601","host":"fw01","source":"tcp:514","sourcetype":"cisco:asa","event":"%ASA-4-106023: Deny tcp"}'
+    outputs:
+      - extract_from: splunk_events
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.time, "1767225601")
+              assert!(is_null(.index))
+
+  - name: a multi-line event stays one event
+    inputs:
+      - insert_at: splunk_events
+        type: log
+        log_fields:
+          file: a.ndjson
+          message: '{"time":1767225602,"host":"app01","source":"app.log","sourcetype":"app","event":"Error\n\tat line 1 \"quoted\"\n\tat line 2"}'
+    outputs:
+      - extract_from: splunk_events
+        conditions:
+          - type: vrl
+            source: assert_eq!(.event, "Error\n\tat line 1 \"quoted\"\n\tat line 2")
+
+  - name: an event that is itself JSON arrives as text
+    inputs:
+      - insert_at: splunk_events
+        type: log
+        log_fields:
+          file: a.ndjson
+          message: '{"time":1767225603,"host":"h","source":"s","sourcetype":"json","event":{"a":1}}'
+    outputs:
+      - extract_from: splunk_events
+        conditions:
+          - type: vrl
+            source: assert_eq!(.event, "{\"a\":1}")
+
+  - name: a line that is not a JSON object is left out
+    inputs:
+      - insert_at: splunk_events
+        type: log
+        log_fields: { file: a.ndjson, message: "not JSON at all" }
+      - insert_at: splunk_events
+        type: log
+        log_fields: { file: a.ndjson, message: '["a", "list"]' }
+    no_outputs_from: [splunk_events]

@@ -28,6 +28,10 @@ locals {
 
   password_secret = "splunk-admin-password"
 
+  # Where Splunk writes the events that go to Microsoft Sentinel. It is the folder 04-to-sentinel's rule
+  # reads unless told otherwise.
+  events_folder = "/var/siembiosis/events"
+
   # The private addresses the VM reaches: the vault for one password, the account for its files.
   private_dns_zones = {
     vault = "privatelink.vaultcore.azure.net"
@@ -42,7 +46,10 @@ locals {
       { path = "/usr/local/sbin/siembiosis", permissions = "0755", content = file("${path.module}/vm/siembiosis.py") },
       { path = "/usr/local/sbin/siembiosis-certificate", permissions = "0755", content = file("${path.module}/vm/siembiosis-certificate.sh") },
       { path = "/usr/local/sbin/siembiosis-defender", permissions = "0755", content = file("${path.module}/vm/siembiosis-defender.sh") },
-      { path = "/etc/systemd/system/splunk.service", permissions = "0644", content = templatefile("${path.module}/vm/splunk.service.tftpl", { image = var.splunk_image }) },
+      { path = "/etc/systemd/system/splunk.service", permissions = "0644", content = templatefile("${path.module}/vm/splunk.service.tftpl", { image = var.splunk_image, events_folder = local.events_folder }) },
+      # The user Splunk's container runs as owns the folder. Splunk never deletes what it writes there, so
+      # systemd does after three days.
+      { path = "/etc/tmpfiles.d/siembiosis.conf", permissions = "0644", content = "d ${local.events_folder} 0750 41812 41812 3d\n" },
       { path = "/etc/siembiosis/settings.json", permissions = "0644", content = jsonencode({
         storage_account = local.storage_account_name
         key_vault       = local.key_vault_name
@@ -51,6 +58,7 @@ locals {
     ]
     runcmd = [
       ["systemctl", "daemon-reload"],
+      ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/siembiosis.conf"],
       ["/usr/local/sbin/siembiosis-certificate"],
     ]
   })}"

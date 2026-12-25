@@ -15,10 +15,10 @@ public address, and the security group lets nothing in. It goes out through a NA
 | Storage account | `libre-devops/storage-account/azurerm` | Two containers for the files you upload. No shared keys. |
 | Key Vault | `libre-devops/keyvault/azurerm` | Splunk's administrator password, and an SSH key that Azure requires and nothing uses. |
 | Defender for Servers Plan 1, on this VM only | `libre-devops/defender-for-cloud-resources/azapi` | Only with `defender_enabled`. |
+| Azure Monitor Agent | `libre-devops/linux-vm/azurerm` | Only with `events_rule_id`. |
 
-The VM reads the files and the password as its own managed identity, over private endpoints.
-
-The syslog relay that `04-to-sentinel` uses is still to come.
+The VM reads the files and the password as its own managed identity, over private endpoints. Splunk can
+write events to `/var/siembiosis/events`, which is emptied of anything three days old.
 
 ## Use it
 
@@ -63,6 +63,14 @@ just certificate
 
 [03-to-splunk](../03-to-splunk/README.md) takes it from there.
 
+**5. Put Azure Monitor Agent on it**, once [04-to-sentinel](../04-to-sentinel/README.md#events) is applied.
+Its `events_rule_id` output says which files the agent reads.
+
+```sh
+export TF_VAR_events_rule_id=<id>
+just apply splunk
+```
+
 To add a file later, upload it and restart Splunk with `systemctl restart splunk`, through Azure's run
 command. Splunk Web listens on the VM alone, and this stack builds no way to open it in a browser.
 
@@ -73,6 +81,7 @@ command. Splunk Web listens on the VM alone, and this stack builds no way to ope
 | `accept_splunk_terms` | `false` | Splunk does not start until this is `true`. |
 | `defender_enabled` | `false` | Installs Defender for Endpoint and onboards the VM. |
 | `defender_server_licence_enabled` | `true` | With `defender_enabled`, a server licence for this VM. It is charged by the hour. A Microsoft 365 licence [does not cover servers](https://learn.microsoft.com/en-us/defender-endpoint/minimum-requirements#licensing-requirements). Set it to `false` if your subscription has a Defender for Servers plan. |
+| `events_rule_id` | none | The rule Azure Monitor Agent fetches. The agent is not installed without one. |
 | `admin_ip_rules` | none | Addresses that reach the Key Vault and the storage account. An apply that makes the secrets needs yours. |
 | `address_space` | `10.60.0.0/24` | The network's range. |
 | `vm_size` | `Standard_D4s_v5` | Splunk asks for 4 vCPUs. Check your quota first. |

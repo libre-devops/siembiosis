@@ -60,6 +60,17 @@ variable "deployed_repo" {
   default     = "siembiosis"
 }
 
+variable "events_rule_id" {
+  description = "Resource id of the data collection rule for Splunk's events, which is the events_rule_id output of 04-to-sentinel. With it, Azure Monitor Agent goes on the VM and sends on what Splunk writes to its events folder."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.events_rule_id == null || can(regex("(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Insights/dataCollectionRules/[^/]+$", var.events_rule_id))
+    error_message = "events_rule_id must be the resource id of a data collection rule."
+  }
+}
+
 variable "loc" {
   description = "Short region code used in resource names."
   type        = string

@@ -3,14 +3,14 @@
 Five routes in two directions. Three rules decided how each one works:
 
 - **Ask little of the Splunk team.** They install two of Splunk's own add-ons, put a webhook on the
-  alerts they choose, and send a list of sourcetypes as syslog. They reshape nothing.
+  alerts they choose, and have Splunk write the sourcetypes they choose to a folder. They reshape nothing.
 - **Shape data in one place.** That is the data collection rule's
   [KQL](https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/data-collection-transformations),
   in Terraform. Whatever carries the data only carries it.
 - **A managed identity where the products allow one**, then a certificate, then a client secret.
 
-Nothing on this page has been proven by this repository yet. [Still to prove](#still-to-prove) lists
-what the documentation leaves open.
+Some of this has run and some has not: see [Proven so far](#proven-so-far) and
+[Still to prove](#still-to-prove).
 
 ![The five routes, and what carries each one](diagrams/export/siembiosis-Routes.svg)
 
@@ -55,18 +55,18 @@ has limits:
 - It has a URL and no sign-in. The Logic App's URL is signed, and its callers are limited by address.
 - The URL has to be on Splunk's webhook allow list.
 
-**Events.** Splunk sends to other systems over
-[raw TCP or syslog](https://help.splunk.com/en/data-management/forward-data/forwarding-and-receiving-data/10.8/perform-advanced-configuration/forward-data-to-third-party-systems),
-from a heavy forwarder. A relay takes the syslog and sends it on to Sentinel. It belongs beside
-Splunk, so on-premises when Splunk is: Splunk's syslog output has no encryption setting, and this way
-only outbound HTTPS leaves the network. On the Splunk side:
+**Events.** Splunk Enterprise's
+[Ingest Actions](https://help.splunk.com/en/data-management/onboard-data-to-splunk-enterprise/get-data-in/10.6/improve-the-data-input-process/use-ingest-actions-to-improve-the-data-input-process)
+can write a copy of chosen events to a folder on the server that parses them. Each line is one event as
+JSON, whole, with its time, host, source and sourcetype. A sender on the same server reads the folder
+and posts the lines to Azure over HTTPS. The files are the buffer: while Azure is out of reach, they wait
+on disk.
 
-- Set `type = tcp`. The default is UDP.
-- Raise `maxEventSize`. The default cuts an event at 1,024 bytes.
-- Give each group of sourcetypes its own `priority`. Index, source and sourcetype do not travel in
-  syslog, so the facility is what says where an event came from.
-- Set `persistentQueueSize` and `dropEventsOnQueueFull`. By default a full queue blocks, and a relay
-  that is down then holds up everything else Splunk forwards.
+The sender belongs where Splunk is, so on-premises when Splunk is. Splunk Cloud Platform cannot write
+files, so there the events have to pass through a heavy forwarder of your own.
+
+The first design used syslog. It needed a second server to receive it, it does not carry the index,
+source or sourcetype, and by default Splunk cuts each event at 1,024 bytes.
 
 Microsoft's own [Sentinel add-on for Splunk](https://splunkbase.splunk.com/app/5312) is not used. It
 is archived, and
@@ -77,9 +77,9 @@ been out of support since 14 September 2026.
 
 | Route | With Azure Arc | Without it |
 | --- | --- | --- |
-| Splunk events to Sentinel | rsyslog and Azure Monitor Agent, as the server's own identity | [Vector](https://vector.dev/docs/reference/configuration/sinks/azure_logs_ingestion/), with a certificate or a client secret |
+| Splunk events to Sentinel | [Azure Monitor Agent](https://learn.microsoft.com/en-us/azure/azure-monitor/vm/data-collection-log-json), as the server's own identity | [Vector](https://vector.dev/docs/reference/configuration/sinks/azure_logs_ingestion/), with a certificate or a client secret |
 | Splunk alerts to Sentinel | The Logic App's managed identity | The same |
-| Microsoft to Splunk | A certificate, fetched from Key Vault by the server | A certificate or a client secret, put in by hand |
+| Microsoft to Splunk | A certificate the server makes for itself. Only its public half leaves | The same, or a client secret |
 
 Azure Monitor Agent signs in only as the machine's
 [own identity](https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-requirements),
@@ -100,7 +100,7 @@ has to.
 | Raw Defender events to Splunk | Defender is not on Event Hubs' list of [trusted services](https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-ip-filtering#trusted-microsoft-services), so a closed hub may refuse it | If it does, stream to a [storage account](https://learn.microsoft.com/en-us/defender-xdr/streaming-api-storage) that is closed to all but trusted services |
 | Sentinel tables to Splunk | Data export cannot reach a closed hub | Turn on the trusted services exception, which covers Azure Monitor. Splunk reads the hub through a private endpoint |
 | Splunk alerts to Sentinel | Splunk has to find and reach the Logic App's private address | A private endpoint over VPN or ExpressRoute, with its DNS zone forwarded from on-premises |
-| Splunk events to Sentinel | The relay needs a way out to Azure | HTTPS through your proxy. [Azure Arc gateway](https://learn.microsoft.com/en-us/azure/azure-arc/servers/arc-gateway) cuts Arc's list to seven addresses, and Azure Monitor Agent adds the workspace's own |
+| Splunk events to Sentinel | The sender needs a way out to Azure | HTTPS through your proxy. [Azure Arc gateway](https://learn.microsoft.com/en-us/azure/azure-arc/servers/arc-gateway) cuts Arc's list to seven addresses, and Azure Monitor Agent adds the workspace's own |
 
 The workspace and the data collection endpoint stay on public addresses with Entra ID sign-in. An
 Azure Monitor private link scope would close them, but its DNS zones then answer for every Azure
@@ -114,11 +114,24 @@ forwarded. Without both, one event goes round for ever, and each side charges fo
 Incidents need a third rule, because Splunk reads every incident, those its own alerts raised included.
 A Splunk alert whose result quotes such an incident is kept in the table and raises nothing.
 
+## Proven so far
+
+On 25 December 2026, in Azure and a Microsoft 365 E5 tenant, from a server on a private network. Splunk
+itself was not running, so a script signed in with Splunk's certificate in its place.
+
+- Splunk's identity reads incidents from Microsoft Graph, Sentinel's own included. Graph refuses it users
+  and sign-in logs.
+- The same identity reads the Defender hub over a private endpoint, with the hub's shared keys off.
+- Defender accepts a stream to a hub whose shared keys are off, and
+  [a script](../scripts/defender_stream.py) can set that stream through Defender's API.
+- The certificate is made on the server, and its private key has never left it.
+
 ## Still to prove
 
-- Defender's stream into an Event Hub with its shared keys off, and then with public access off.
-- Setting that stream through Defender's API. The guide covers the portal only.
-- Data export into an Event Hub with its shared keys off.
-- Sentinel's own incidents through Splunk's add-on.
+- Defender's events arriving in a hub with its shared keys off, and then with public access off too.
+- Data export into a hub with its shared keys off.
+- Splunk's add-ons signing in with the certificate.
+- The names Splunk gives the files it writes, and Azure Monitor Agent reading five years of folders.
+- Vector posting to the same rule the agent reads from, and either of them on Windows.
 - One marked event each way, arriving once and whole.
-- Splunk down, and the relay down, for ten minutes each.
+- Splunk down, and Azure out of reach, for ten minutes each.

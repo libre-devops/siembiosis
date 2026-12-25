@@ -1,7 +1,7 @@
 # 01-platform
 
-What both directions share: the Microsoft Sentinel workspace, the table Splunk's alerts land in, and
-the endpoint and rule that fill it. Apply it first.
+What both directions share: the Microsoft Sentinel workspace, the tables Splunk's alerts and events land
+in, and the endpoint and rule that take in the alerts. Apply it first.
 
 ## What it deploys
 
@@ -10,7 +10,7 @@ the endpoint and rule that fill it. Apply it first.
 | Resource group `rg-<short>-<loc>-<env>-001` | `libre-devops/rg/azurerm` | Holds everything below. |
 | Workspace `log-<short>-<loc>-<env>-001` | `libre-devops/log-analytics-workspace/azurerm` | 90 days of retention, no daily cap unless you set one, and workspace keys off. |
 | Microsoft Sentinel | `libre-devops/sentinel/azurerm` | Onboards the workspace. |
-| Table `SplunkAlerts_CL` | `libre-devops/log-analytics-workspace/azurerm` | One row per Splunk alert. |
+| Tables `SplunkAlerts_CL` and `SplunkEvents_CL` | `libre-devops/log-analytics-workspace/azurerm` | One row per Splunk alert, and one per raw event. |
 | Endpoint `dce-<short>-<loc>-<env>-001` and rule `dcr-<short>-<loc>-<env>-001` | `libre-devops/data-collection/azurerm` | Take an alert as Splunk sends it and shape it into the table. |
 | Diagnostics | `libre-devops/diagnostic-settings/azurerm` | The workspace's logs, the rule's errors and Sentinel's health log, all to the workspace. |
 
@@ -31,6 +31,9 @@ The rule takes Splunk's webhook payload under Splunk's own names and renames it 
 
 To add or rename a column, change `alert_columns` in [locals.tf](locals.tf). The table, the stream and
 the KQL are all built from that list. Neither Splunk nor the Logic App has to change.
+
+The rule for `SplunkEvents_CL` is in [04-to-sentinel](../04-to-sentinel/README.md#events), because it names
+the folder it reads on the Splunk server.
 
 To write a row, a caller needs a Microsoft Entra ID token and Monitoring Metrics Publisher on the rule.
 The `logs_ingestion_uri` output is the address to post to.

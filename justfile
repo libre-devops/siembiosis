@@ -2,9 +2,9 @@
 # Run `just` to list the recipes, and `just tools` to see which of the tools they need are here.
 #
 # The checks need bash, Python 3, Terraform (through tfenv or tenv, or the version .terraform-version
-# names on PATH), tflint, trivy, gitleaks, shellcheck and PowerShell 7. None of them signs in to Azure: each stack
-# is initialised without its backend, and nothing is planned or applied. They walk stacks/*/, so a new
-# stack needs no change here, and a folder that is only a README yet is passed over.
+# names on PATH), tflint, trivy, gitleaks, shellcheck, PowerShell 7 and podman or docker. None of them signs in to
+# Azure: each stack is initialised without its backend, and nothing is planned or applied. They walk
+# stacks/*/, so a new stack needs no change here, and a folder that is only a README yet is passed over.
 #
 # plan, apply and destroy work on the estate. They also need the LibreDevOpsHelpers module
 # (`just update-ldo-pwsh`) and the Azure CLI, signed in.
@@ -29,7 +29,7 @@ loc := env_var_or_default("TF_VAR_loc", "uks")
 # renovate: datasource=docker depName=docker.io/rlespinasse/drawio-export
 drawio_export := "docker.io/rlespinasse/drawio-export:v4.60.0@sha256:2c133c2bbb42ba97fb3c8aca83fd62be3927fef8c7caeba2673d4092b7f6c578"
 
-# What runs the exporter: podman, or docker with CONTAINER_ENGINE=docker.
+# What runs the exporter and Vector: podman, or docker with CONTAINER_ENGINE=docker.
 container := env_var_or_default("CONTAINER_ENGINE", "podman")
 
 alias validate := check
@@ -116,7 +116,12 @@ test: check
 test-scripts:
     python3 -m unittest discover -s tests/scripts
 
-# shellcheck over the shell scripts, which run on the Splunk VM.
+# Vector's own check and tests of the configuration a Splunk server without Azure Arc runs.
+[group('check')]
+vector:
+    CONTAINER_ENGINE="{{ container }}" scripts/check_vector.sh
+
+# shellcheck over the shell scripts.
 [group('check')]
 shell:
     git ls-files '*.sh' | xargs shellcheck
@@ -146,7 +151,7 @@ links:
 
 # Everything CI checks.
 [group('check')]
-ci: check lint scan test test-scripts shell pwsh-analyze secrets dashes links
+ci: check lint scan test test-scripts vector shell pwsh-analyze secrets dashes links
 
 # Export every page of each diagram in docs/diagrams as an SVG GitHub shows, with the diagram embedded so draw.io still opens it.
 [group('housekeeping')]

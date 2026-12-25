@@ -13,7 +13,8 @@ RuntimeDirectoryMode=0700
 ExecStartPre=/usr/local/sbin/siembiosis splunk
 ExecStartPre=-/usr/bin/docker rm --force splunk
 ExecStartPre=/usr/bin/docker pull --quiet ${image}
-# Splunk listens on this server only. Its settings and indexes are in the two volumes.
+# Splunk listens on this server only. Its settings and indexes are in the two volumes, and the events
+# it writes for Microsoft Sentinel are in a folder of the server's own.
 ExecStart=/usr/bin/docker run --rm --name splunk --hostname splunk \
   --env-file /run/siembiosis/splunk.env \
   --env SPLUNK_START_ARGS=--accept-license \
@@ -21,6 +22,7 @@ ExecStart=/usr/bin/docker run --rm --name splunk --hostname splunk \
   --volume splunk-etc:/opt/splunk/etc \
   --volume splunk-var:/opt/splunk/var \
   --volume /opt/siembiosis/splunk:/tmp/siembiosis:ro \
+  --volume ${events_folder}:${events_folder} \
   --publish 127.0.0.1:8000:8000 \
   --publish 127.0.0.1:8089:8089 \
   ${image}

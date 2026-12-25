@@ -26,6 +26,20 @@ locals {
     { name = "RunId", type = "string", from = "run_id", description = "The Logic App run that carried the alert." },
   ]
 
+  # The table Splunk's raw events land in, one row per event. The rule that fills it is in 04-to-sentinel,
+  # with the folder on the Splunk server it reads.
+  event_table = "SplunkEvents_CL"
+
+  event_columns = [
+    { name = "TimeGenerated", type = "datetime", description = "When the event happened, as Splunk read it." },
+    { name = "SourceType", type = "string", description = "The Splunk sourcetype." },
+    { name = "Source", type = "string", description = "The file, port or input the event came from." },
+    { name = "HostName", type = "string", description = "The host the event came from." },
+    { name = "SplunkIndex", type = "string", description = "The Splunk index, when Splunk's ruleset sets one." },
+    { name = "Event", type = "string", description = "The event itself, as Splunk read it." },
+    { name = "Computer", type = "string", description = "The server that sent the event here." },
+  ]
+
   # Shaping happens here and not in Splunk or the Logic App: rename or work out a column in this
   # query and nobody else has to change anything.
   alert_transform_kql = "source | project ${join(", ", [for c in local.alert_columns : "${c.name} = ${c.from}"])}"

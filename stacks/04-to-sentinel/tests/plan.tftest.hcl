@@ -1,7 +1,15 @@
 # Plans the alert route with every provider mocked: no Azure sign-in and nothing created.
 
 mock_provider "azapi" {}
-mock_provider "azurerm" {}
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      subscription_id = "00000000-0000-0000-0000-000000000000"
+      tenant_id       = "00000000-0000-0000-0000-000000000000"
+      object_id       = "00000000-0000-0000-0000-000000000000"
+    }
+  }
+}
 
 override_data {
   target = data.azurerm_log_analytics_workspace.sentinel
@@ -10,7 +18,10 @@ override_data {
 
 override_data {
   target = data.azurerm_monitor_data_collection_endpoint.alerts
-  values = { logs_ingestion_endpoint = "https://dce-sym-uks-default-001-abcd.uksouth-1.ingest.monitor.azure.com" }
+  values = {
+    id                      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-001/providers/Microsoft.Insights/dataCollectionEndpoints/dce-sym-uks-default-001"
+    logs_ingestion_endpoint = "https://dce-sym-uks-default-001-abcd.uksouth-1.ingest.monitor.azure.com"
+  }
 }
 
 # The columns are 01-platform's, which its own tests hold to the same list.
@@ -148,4 +159,116 @@ run "a_rule_that_takes_something_else_is_refused" {
   }
 
   expect_failures = [data.azurerm_monitor_data_collection_rule.alerts]
+}
+
+# --- Raw events ------------------------------------------------------------------------------------
+
+run "the_agent_is_given_a_folder_for_every_month" {
+  command = plan
+
+  assert {
+    condition     = length(local.event_files) == 60 && local.event_files[0] == "/var/siembiosis/events/year=2026/month=01/*/*" && local.event_files[59] == "/var/siembiosis/events/year=2030/month=12/*/*"
+    error_message = "Five years, a month at a time, with a wildcard only for the day and the file."
+  }
+
+  assert {
+    condition     = length(module.vector_writes_events) == 0 && length(module.events_rule.data_collection_rule_association_ids) == 0
+    error_message = "No server reads the rule and nobody may post to it until you say who."
+  }
+}
+
+run "a_folder_on_windows" {
+  command = plan
+
+  variables {
+    splunk_events_folder = "D:\\siembiosis\\events"
+  }
+
+  assert {
+    condition     = local.event_files[0] == "D:\\siembiosis\\events\\year=2026\\month=01\\*\\*"
+    error_message = "A Windows path keeps its own separators all the way down."
+  }
+}
+
+run "a_folder_with_a_wildcard_is_refused" {
+  command = plan
+
+  variables {
+    splunk_events_folder = "/var/*/events"
+  }
+
+  expect_failures = [var.splunk_events_folder]
+}
+
+run "a_folder_that_is_not_a_full_path_is_refused" {
+  command = plan
+
+  variables {
+    splunk_events_folder = "siembiosis/events"
+  }
+
+  expect_failures = [var.splunk_events_folder]
+}
+
+run "a_server_with_azure_arc_and_one_in_azure" {
+  command = plan
+
+  variables {
+    splunk_server_ids = {
+      hf01 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-splunk/providers/Microsoft.HybridCompute/machines/hf01"
+      hf02 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-splunk/providers/Microsoft.Compute/virtualMachines/hf02"
+    }
+  }
+
+  assert {
+    condition     = toset(keys(module.events_rule.data_collection_rule_association_ids)) == toset(["dcra-splunk-events-hf01", "dcra-splunk-events-hf02"])
+    error_message = "Each server is told to fetch the rule."
+  }
+}
+
+run "something_that_is_not_a_server_is_refused" {
+  command = plan
+
+  variables {
+    splunk_server_ids = { hf01 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-splunk" }
+  }
+
+  expect_failures = [var.splunk_server_ids]
+}
+
+run "vector_may_post_events_and_nothing_else" {
+  command = plan
+
+  variables {
+    vector_identity = { client_id = "00000000-0000-0000-0000-000000000004", object_id = "00000000-0000-0000-0000-000000000005" }
+  }
+
+  assert {
+    condition     = length(module.vector_writes_events) == 1
+    error_message = "Vector's identity gets the one role on the one rule."
+  }
+
+  # Vector stops at a setting it cannot find.
+  assert {
+    condition     = toset(regexall("SECRET\\[siembiosis\\.([a-z_]+)\\]", file("splunk-server/vector.yaml"))[*][0]) == toset(keys(output.vector_settings))
+    error_message = "The output holds each setting vector.yaml reads, and nothing it does not."
+  }
+}
+
+run "the_rule_fills_the_table_01_platform_makes" {
+  command = plan
+
+  # 01-platform's own tests hold the table to the same list.
+  assert {
+    condition     = toset(regexall("(?m)^    ([A-Za-z]+)(?: =|,?$)", local.event_transform_kql)[*][0]) == toset(["TimeGenerated", "SourceType", "Source", "HostName", "SplunkIndex", "Event", "Computer"])
+    error_message = "Azure refuses a rule whose columns are not the table's."
+  }
+
+  assert {
+    condition = alltrue([
+      for line in split("\n", trimspace(file("../../tests/samples/splunk-events.ndjson"))) :
+      alltrue([for name in keys(jsondecode(line)) : contains(keys(local.event_properties), name)])
+    ])
+    error_message = "The rule declares every property Splunk writes; one it does not know is dropped without a word."
+  }
 }

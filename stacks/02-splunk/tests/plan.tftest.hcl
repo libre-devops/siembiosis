@@ -148,6 +148,38 @@ run "a_subscription_with_the_plan_keeps_it" {
   }
 }
 
+run "the_agent_waits_for_its_rule" {
+  command = plan
+
+  assert {
+    condition     = module.vm.data_collection_rule_id == null
+    error_message = "Azure Monitor Agent is not installed until it has a rule to fetch."
+  }
+}
+
+run "the_agent_fetches_the_one_rule_it_is_given" {
+  command = plan
+
+  variables {
+    events_rule_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-004/providers/Microsoft.Insights/dataCollectionRules/dcr-sym-uks-default-004"
+  }
+
+  assert {
+    condition     = module.vm.data_collection_rule_id == var.events_rule_id && module.vm.data_collection_rule_principal_id == null
+    error_message = "The agent goes on the VM with this rule, and no second rule is made."
+  }
+}
+
+run "something_that_is_not_a_rule_is_refused" {
+  command = plan
+
+  variables {
+    events_rule_id = "dcr-0123456789abcdef0123456789abcdef"
+  }
+
+  expect_failures = [var.events_rule_id]
+}
+
 run "the_vm_is_built_with_its_scripts_and_no_secret" {
   command = plan
 
@@ -155,11 +187,12 @@ run "the_vm_is_built_with_its_scripts_and_no_secret" {
     condition = startswith(local.cloud_init, "#cloud-config\n") && toset([for file in yamldecode(local.cloud_init).write_files : file.path]) == toset([
       "/etc/siembiosis/settings.json",
       "/etc/systemd/system/splunk.service",
+      "/etc/tmpfiles.d/siembiosis.conf",
       "/usr/local/sbin/siembiosis",
       "/usr/local/sbin/siembiosis-certificate",
       "/usr/local/sbin/siembiosis-defender",
     ])
-    error_message = "Three scripts, Splunk's service and the settings file."
+    error_message = "Three scripts, Splunk's service, its events folder and the settings file."
   }
 
   assert {
@@ -169,10 +202,10 @@ run "the_vm_is_built_with_its_scripts_and_no_secret" {
 
   assert {
     condition = alltrue([
-      for text in [var.splunk_image, "--publish 127.0.0.1:8000:8000", "--publish 127.0.0.1:8089:8089", "ConditionPathExists=/etc/siembiosis/splunk-terms-accepted"] :
+      for text in [var.splunk_image, "--publish 127.0.0.1:8000:8000", "--publish 127.0.0.1:8089:8089", "ConditionPathExists=/etc/siembiosis/splunk-terms-accepted", "--volume /var/siembiosis/events:/var/siembiosis/events"] :
       strcontains(local.cloud_init, text)
     ])
-    error_message = "Splunk runs from the pinned image, listens on the VM alone and waits for its terms."
+    error_message = "Splunk runs from the pinned image, listens on the VM alone, waits for its terms and writes its events where the agent looks."
   }
 
   assert {

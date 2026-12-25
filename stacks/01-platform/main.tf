@@ -1,5 +1,5 @@
-# What both directions share: the Microsoft Sentinel workspace, the table Splunk's alerts land in,
-# and the endpoint and rule that shape them on the way. Blocks are ordered by dependency.
+# What both directions share: the Microsoft Sentinel workspace, the tables Splunk's alerts and events
+# land in, and the endpoint and rule that shape the alerts on the way. Blocks are ordered by dependency.
 #
 # The workspace and the data collection endpoint answer on their public addresses and take a
 # Microsoft Entra ID sign-in only: there is no workspace key to leak. docs/design.md says why the
@@ -46,6 +46,15 @@ module "log_analytics" {
           # A workspace table spells the type dateTime; a data collection rule stream spells it
           # datetime. The list is held once, in the stream's spelling.
           columns = [for c in local.alert_columns : {
+            name        = c.name
+            type        = c.type == "datetime" ? "dateTime" : c.type
+            description = c.description
+          }]
+        },
+        {
+          name        = local.event_table
+          description = "One row per raw event Splunk passed on."
+          columns = [for c in local.event_columns : {
             name        = c.name
             type        = c.type == "datetime" ? "dateTime" : c.type
             description = c.description

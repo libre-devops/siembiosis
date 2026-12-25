@@ -29,6 +29,35 @@ locals {
   alert_query       = templatefile("${path.module}/queries/splunk-alert.kql.tftpl", { alert_name_prefix = local.alert_name_prefix })
   not_written_query = templatefile("${path.module}/queries/splunk-alert-not-written.kql.tftpl", { logic_app_name = local.logic_app_name })
 
+  # Splunk's raw events. The columns of the table are 01-platform's.
+  events_rule_name    = "dcr-${var.short}-${var.loc}-${local.env}-004"
+  event_table         = "SplunkEvents_CL"
+  event_stream        = "Custom-SplunkEvents"
+  event_transform_kql = trimspace(file("${path.module}/queries/splunk-event.kql"))
+
+  # A line as Splunk writes it, and what the agent adds to it. The time is taken as text, which holds
+  # whether Splunk writes a number or a string.
+  event_properties = {
+    TimeGenerated = "datetime"
+    Computer      = "string"
+    FilePath      = "string"
+    time          = "string"
+    host          = "string"
+    source        = "string"
+    sourcetype    = "string"
+    index         = "string"
+    event         = "string"
+  }
+
+  # Splunk's folders are year=2026/month=12/day=25. The agent takes a wildcard in the file's name and in
+  # the folder above it, and nowhere else, so every month is listed.
+  event_years = range(var.splunk_events_first_year, var.splunk_events_first_year + 5)
+  separator   = strcontains(var.splunk_events_folder, "\\") ? "\\" : "/"
+  event_files = [
+    for m in setproduct(local.event_years, range(1, 13)) :
+    join(local.separator, [var.splunk_events_folder, "year=${m[0]}", format("month=%02d", m[1]), "*", "*"])
+  ]
+
   # Azure takes ranges, so a single address becomes a range of one.
   callers = [for a in var.splunk_ip_addresses : strcontains(a, "/") ? a : "${a}/32"]
 }

@@ -1,3 +1,5 @@
+data "azurerm_client_config" "current" {}
+
 # What 01-platform created, found by name. Nothing is read from that stack's state.
 
 data "azurerm_resource_group" "platform" {

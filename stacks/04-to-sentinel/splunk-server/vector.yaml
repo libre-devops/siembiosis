@@ -1,0 +1,69 @@
+# Sends the events Splunk wrote to its folder on to Microsoft Sentinel, from a server without Azure Arc.
+# Nothing here is yours to fill in: the settings are in siembiosis.json, which is the vector_settings
+# output as it stands. On Windows, change the two paths below that start with a slash.
+data_dir: /var/lib/vector
+
+secret:
+  siembiosis:
+    type: file
+    path: /etc/vector/siembiosis.json
+
+sources:
+  splunk_files:
+    type: file
+    include:
+      - "SECRET[siembiosis.events_folder]/**/*"
+    read_from: beginning
+    max_line_bytes: 1048576
+
+transforms:
+  # Only takes the line apart. Shaping is the data collection rule's work.
+  splunk_events:
+    type: remap
+    inputs: [splunk_files]
+    drop_on_abort: true
+    source: |
+      line, err = parse_json(.message)
+      if err != null || !is_object(line) {
+        log("A line in " + string!(.file) + " is not a JSON object, and was left out.", level: "warn", rate_limit_secs: 60)
+        abort
+      }
+      event = line.event
+      if !is_string(event) { event = encode_json(event) }
+      . = {
+        "Computer": get_hostname!(),
+        "FilePath": .file,
+        "time": to_string(line.time) ?? "",
+        "host": line.host,
+        "source": line.source,
+        "sourcetype": line.sourcetype,
+        "index": line.index,
+        "event": event,
+        "timestamp": .timestamp
+      }
+
+sinks:
+  sentinel:
+    type: azure_logs_ingestion
+    inputs: [splunk_events]
+    endpoint: "SECRET[siembiosis.logs_ingestion_endpoint]"
+    dcr_immutable_id: "SECRET[siembiosis.events_rule]"
+    stream_name: Custom-SplunkEvents
+    timestamp_field: TimeGenerated
+
+    # For a client secret in place of the certificate: client_secret_credential here, and
+    # azure_client_secret in place of certificate_path, with the secret added to siembiosis.json.
+    auth:
+      azure_credential_kind: client_certificate_credential
+      azure_tenant_id: "SECRET[siembiosis.tenant_id]"
+      azure_client_id: "SECRET[siembiosis.client_id]"
+      certificate_path: "SECRET[siembiosis.certificate]"
+
+    # A file counts as read once Azure has taken it. After an outage Vector goes on where it stopped,
+    # so the files are the only buffer.
+    acknowledgements:
+      enabled: true
+
+    # Azure takes 1 MB in one call.
+    batch:
+      max_bytes: 900000

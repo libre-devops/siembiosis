@@ -1,0 +1,8 @@
+{
+  "tenant_id": "00000000-0000-0000-0000-000000000000",
+  "client_id": "00000000-0000-0000-0000-000000000000",
+  "certificate": "/etc/vector/siembiosis.pfx",
+  "logs_ingestion_endpoint": "https://dce-sym-uks-default-001-abcd.uksouth-1.ingest.monitor.azure.com",
+  "events_rule": "dcr-0123456789abcdef0123456789abcdef",
+  "events_folder": "/var/siembiosis/events"
+}

@@ -278,6 +278,10 @@ module "vm" {
     }
   }
 
+  # Azure Monitor Agent, told to fetch the one rule that reads the events folder. The module calls the
+  # input after the rule it makes when it is given none.
+  vm_insights = var.events_rule_id == null ? null : { data_collection_rule_id = var.events_rule_id }
+
   # The first boot installs Docker, so the way out has to be there, and the security group with it.
   depends_on = [module.nat_gateway, module.nsg]
 }
