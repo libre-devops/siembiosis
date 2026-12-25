@@ -119,16 +119,33 @@ A Splunk alert whose result quotes such an incident is kept in the table and rai
 ## Proven so far
 
 On 25 December 2026, in Azure and a Microsoft 365 E5 tenant, with Splunk 10.4.6 on a server in a private
-network. Splunk's add-ons were not there, so on the first three routes a script used Splunk's certificate in
-their place.
+network. Splunk's add-ons were not there, so on the three routes into Splunk a script used Splunk's
+certificate in their place.
 
-| Route | What happened |
-| --- | --- |
-| Incidents to Splunk | The certificate read incidents from Microsoft Graph, Sentinel's own included. Graph refused it users and sign-in logs |
-| Raw Defender events to Splunk | Defender's tables held 2,764 events from the server for one 49-minute stretch. The hub had all of them, once each. They took one to two and a half minutes |
-| Sentinel tables to Splunk | Three tables reached their hub, the first of them three minutes after the rule was made |
-| Splunk alerts to Sentinel | A scheduled search with three results became three alerts in one High incident, with the user, host and address of each, five and a half minutes later. A caller from another address was refused. An alert that quoted the incident raised nothing |
-| Splunk events to Sentinel | The server lost its way out to Azure for ten minutes. Both senders delivered all 40 events written around that time, once each. Lines of 10,000 characters, accents, Japanese and JSON arrived whole |
+**Incidents to Splunk.** The certificate read incidents from Microsoft Graph, Sentinel's own included.
+Graph refused it users and sign-in logs.
+
+**Raw Defender events to Splunk.** For one stretch of 49 minutes, Defender's tables held 2,764 events from
+the server. The hub had every one of them, once each. An event took one to two and a half minutes.
+
+**Sentinel tables to Splunk.** Three tables reached their hub, starting three minutes after the rule was
+made.
+
+**Splunk alerts to Sentinel.**
+
+- A scheduled search with three results became three alerts in one High incident, each with its user, host
+  and address. It took five and a half minutes.
+- A caller from another address was refused. So was the old address, once a new one was made.
+- An alert that quoted the incident raised nothing.
+- When the Logic App had lost its role, the alert it could not write raised an incident 17 minutes later.
+  With the role back, resubmitting the run delivered the alert.
+
+**Splunk events to Sentinel.**
+
+- The server lost its way out to Azure for ten minutes. Azure Monitor Agent and Vector each delivered all
+  40 events written around that time, once each.
+- Lines of 10,000 characters, accents, Japanese and JSON arrived whole.
+- Vector signed in with a certificate, and with a client secret.
 
 The hubs had their shared keys off all along, and for the last part public access off too.
 

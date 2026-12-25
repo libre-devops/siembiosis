@@ -83,8 +83,9 @@ Without that, Splunk could read an incident back, raise an alert on it, and star
   [Defender decides](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender) which alerts make
   one incident. Three users failing to sign in to one host came as three alerts in one incident.
 - While Azure is busy or out of reach, the Logic App tries to write an alert for about an hour and a half.
-  When Azure refuses it, the run fails at once. `Splunk alert not written` fires either way, and
-  resubmitting the run in its run history sends the alert again.
+  When Azure refuses it, the run fails at once. Either way `Splunk alert not written` fires within about
+  20 minutes, and resubmitting the run in its run history sends the alert again. If the Logic App had lost
+  its role, give it back and wait ten minutes first.
 - Splunk sends an alert once. If it cannot reach the Logic App at all, nothing in Azure knows about it:
   look for `sendmodalert` errors in Splunk's `_internal` index.
 
@@ -155,6 +156,8 @@ certificate and its private key as `siembiosis.pfx`, which only Vector's user ca
 ```sh
 openssl pkcs12 -export -in <certificate and key>.pem -out siembiosis.pfx -passout pass:
 ```
+
+To use a client secret instead, change the two settings `vector.yaml` points out.
 
 Splunk lets no other user read the files it writes. The agent runs as root, so it can. Vector needs this
 in `/etc/systemd/system/vector.service.d/siembiosis.conf`, then `systemctl daemon-reload` and a restart:
