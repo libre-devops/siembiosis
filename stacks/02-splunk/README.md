@@ -11,7 +11,7 @@ public address, and the security group lets nothing in. It goes out through a NA
 | --- | --- | --- |
 | Resource group `rg-<short>-<loc>-<env>-002` | `libre-devops/rg/azurerm` | Holds everything below. |
 | Network, security group, NAT gateway | `libre-devops/network`, `nsg`, `nat-gateway` and `public-ip` | One subnet for the VM, one for private endpoints. |
-| VM `vm-<short>-<loc>-<env>-002` | `libre-devops/linux-vm/azurerm` | Ubuntu 24.04. Splunk runs in [Splunk's own container](https://github.com/splunk/docker-splunk), pinned by digest. |
+| VM `vm-app-<short>-<loc>-<env>-002` | `libre-devops/linux-vm/azurerm` | Ubuntu 24.04. Splunk runs in [Splunk's own container](https://github.com/splunk/docker-splunk), pinned by digest. |
 | Storage account | `libre-devops/storage-account/azurerm` | Two containers for the files you upload. No shared keys. |
 | Key Vault | `libre-devops/keyvault/azurerm` | Splunk's administrator password, and an SSH key that Azure requires and nothing uses. |
 | Defender for Servers Plan 1, on this VM only | `libre-devops/defender-for-cloud-resources/azapi` | Only with `defender_enabled`. |

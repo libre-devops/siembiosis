@@ -6,16 +6,18 @@ locals {
   nsg_name              = "nsg-${var.short}-${var.loc}-${local.env}-002"
   nat_gateway_name      = "ng-${var.short}-${var.loc}-${local.env}-002"
   public_ip_name        = "pip-${var.short}-${var.loc}-${local.env}-002"
-  ssh_key_name          = "ssh-${var.short}-${var.loc}-${local.env}-002"
-  vm_name               = "vm-${var.short}-${var.loc}-${local.env}-002"
-  vm_subnet_name        = "snet-splunk"
-  endpoints_subnet_name = "snet-private-endpoints"
+  ssh_key_name          = "sshkey-${var.short}-${var.loc}-${local.env}-002"
+  vm_name               = "vm-app-${var.short}-${var.loc}-${local.env}-002"
+  dns_link_name         = "pdnsvnl-${var.short}-${var.loc}-${local.env}-002"
+  vm_subnet_name        = "snet-splunk-${local.vnet_name}"
+  endpoints_subnet_name = "snet-pep-${local.vnet_name}"
 
-  # Every Azure customer shares these two names, so each ends in a few characters worked out from the
+  # Every Azure customer shares these two names, so each holds four letters worked out from the
   # subscription: the same on every run, and different for the next person.
-  unique               = substr(sha256(data.azurerm_client_config.current.subscription_id), 0, 5)
-  key_vault_name       = "kv-${var.short}-${var.loc}-${local.env}-${local.unique}"
-  storage_account_name = "sa${var.short}${var.loc}${local.env}${local.unique}"
+  unique = join("", [for i in range(4) : substr("abcdefghijklmnop", parseint(substr(sha256(data.azurerm_client_config.current.subscription_id), i, 1), 16), 1)])
+
+  key_vault_name       = "kv-${var.short}-${var.loc}-${local.env}-${local.unique}-002"
+  storage_account_name = "sa${var.short}${var.loc}${local.env}${local.unique}002"
 
   # The vault and the storage account have a public side only while an address is allowed through it.
   public_side_open = length(var.admin_ip_rules) > 0
@@ -42,7 +44,7 @@ locals {
       { path = "/etc/systemd/system/splunk.service", permissions = "0644", content = templatefile("${path.module}/vm/splunk.service.tftpl", { image = var.splunk_image }) },
       { path = "/etc/siembiosis/settings.json", permissions = "0644", content = jsonencode({
         storage_account = local.storage_account_name
-        vault_uri       = module.key_vault.vault_uris[local.key_vault_name]
+        key_vault       = local.key_vault_name
         password_secret = local.password_secret
       }) },
     ]

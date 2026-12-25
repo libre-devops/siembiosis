@@ -61,7 +61,7 @@ class OnTheVm(unittest.TestCase):
         self.root = pathlib.Path(folder.name)
         settings = self.root / "settings.json"
         settings.write_text(
-            json.dumps({"storage_account": "account", "vault_uri": "https://vault.vault.azure.net/", "password_secret": "admin"})
+            json.dumps({"storage_account": "account", "key_vault": "vault", "password_secret": "admin"})
         )
         for name, value in {
             "SETTINGS": settings,

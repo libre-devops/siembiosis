@@ -151,16 +151,6 @@ run "a_subscription_with_the_plan_keeps_it" {
 run "the_vm_is_built_with_its_scripts_and_no_secret" {
   command = plan
 
-  # The vault's address goes into what the VM is built with, and a plan does not know it yet.
-  override_module {
-    target          = module.key_vault
-    override_during = plan
-    outputs = {
-      ids        = { "kv-sym-uks-default-12b93" = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-002/providers/Microsoft.KeyVault/vaults/kv-sym-uks-default-12b93" }
-      vault_uris = { "kv-sym-uks-default-12b93" = "https://kv-sym-uks-default-12b93.vault.azure.net/" }
-    }
-  }
-
   assert {
     condition = startswith(local.cloud_init, "#cloud-config\n") && toset([for file in yamldecode(local.cloud_init).write_files : file.path]) == toset([
       "/etc/siembiosis/settings.json",
@@ -186,7 +176,7 @@ run "the_vm_is_built_with_its_scripts_and_no_secret" {
   }
 
   assert {
-    condition     = length(local.key_vault_name) <= 24 && length(local.storage_account_name) <= 24
-    error_message = "Azure allows 24 characters for each of these names."
+    condition     = alltrue([for name in [local.key_vault_name, local.storage_account_name] : length(replace(name, "default", "dev")) <= 24])
+    error_message = "Azure allows 24 characters for each of these names. CI plans in the default workspace, whose name is longer than an environment's."
   }
 }

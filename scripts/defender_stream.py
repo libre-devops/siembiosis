@@ -2,7 +2,7 @@
 """Show, set or remove the setting that makes Microsoft Defender XDR stream its events out.
 
     defender_stream.py show
-    defender_stream.py set --name siembiosis --event-hub-namespace-id <id> --event-hub defender
+    defender_stream.py set --name siembiosis --event-hub-namespace-id <id> --event-hub evh-defender
     defender_stream.py set --name siembiosis --storage-account-id <id>
     defender_stream.py remove --name siembiosis
 

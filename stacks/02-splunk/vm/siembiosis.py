@@ -112,7 +112,7 @@ def main(arguments):
     names = mirror(settings["storage_account"], what, FILES / what)
     print(f"{what}: {', '.join(names) or 'nothing uploaded'}")
     if what == "splunk":
-        secret = f"{settings['vault_uri'].rstrip('/')}/secrets/{settings['password_secret']}?api-version={VAULT_VERSION}"
+        secret = f"https://{settings['key_vault']}.vault.azure.net/secrets/{settings['password_secret']}?api-version={VAULT_VERSION}"
         password = json.loads(get(secret, {"Authorization": f"Bearer {token('https://vault.azure.net')}"}))["value"]
         with open(os.open(SPLUNK_ENVIRONMENT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
             file.write(splunk_environment(names, password))

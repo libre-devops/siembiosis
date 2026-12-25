@@ -99,14 +99,15 @@ lint: check
 scan: check
     trivy config --severity HIGH,CRITICAL --exit-code 1 .
 
-# terraform test in every stack that has tests, with every provider mocked.
+# TF_WORKSPACE is left out: the tests expect the names of the default workspace.
+[doc('terraform test in every stack that has tests, with every provider mocked')]
 [group('check')]
 test: check
     failed=""; \
     for d in stacks/*/; do \
       compgen -G "${d}tests/*.tftest.hcl" > /dev/null || continue; \
       echo "== ${d%/}"; \
-      terraform -chdir="$d" test || failed="$failed ${d%/}"; \
+      env -u TF_WORKSPACE terraform -chdir="$d" test || failed="$failed ${d%/}"; \
     done; \
     [ -z "$failed" ] || { echo "Failed:$failed" >&2; exit 1; }
 
@@ -184,9 +185,16 @@ destroy stack="all": (_stack "destroy" stack)
 [group('deploy')]
 certificate:
     @az vm run-command invoke --command-id RunShellScript --only-show-errors \
-      --resource-group "rg-{{ short }}-{{ loc }}-{{ workspace }}-002" --name "vm-{{ short }}-{{ loc }}-{{ workspace }}-002" \
+      --resource-group "rg-{{ short }}-{{ loc }}-{{ workspace }}-002" --name "vm-app-{{ short }}-{{ loc }}-{{ workspace }}-002" \
       --scripts 'cat /etc/siembiosis/siembiosis.crt.pem' --query 'value[0].message' --output tsv \
       | sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p'
+
+# The address is signed: whoever holds it can post an alert, from the addresses splunk_ip_addresses lists.
+[doc('Print the address Splunk posts its alerts to, from 04-to-sentinel. Keep it as you would a password')]
+[group('deploy')]
+webhook:
+    @az rest --method post --only-show-errors --query value --output tsv \
+      --url "/subscriptions/{subscriptionId}/resourceGroups/rg-{{ short }}-{{ loc }}-{{ workspace }}-004/providers/Microsoft.Logic/workflows/logic-{{ short }}-{{ loc }}-{{ workspace }}-004/triggers/When_a_Splunk_alert_fires/listCallbackUrl?api-version=2019-05-01"
 
 # Stop when the Terraform on PATH is not the one .terraform-version names.
 _terraform-version:

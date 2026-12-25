@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read an event hub the way Splunk would, and say what is in it.
 
-    read_hub.py --namespace <name>.servicebus.windows.net --hub defender --look-for siembiosis-1234
+    read_hub.py --namespace <name>.servicebus.windows.net --hub evh-defender --look-for siembiosis-1234
 
 It shows whether events reach the hub before Splunk has anything to do with it: how many records came
 from each table, how long they took, and how many hold the text you look for. --shape prints one

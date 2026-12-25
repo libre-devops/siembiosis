@@ -146,7 +146,7 @@ module "private_dns_zones" {
   tags              = module.tags.tags
 
   private_dns_zones  = { for zone in values(local.private_dns_zones) : zone => {} }
-  default_vnet_links = { (local.vnet_name) = { virtual_network_id = module.network.vnet_id } }
+  default_vnet_links = { (local.dns_link_name) = { virtual_network_id = module.network.vnet_id } }
 }
 
 module "private_endpoints" {
