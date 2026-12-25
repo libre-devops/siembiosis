@@ -12,6 +12,11 @@ Five routes in two directions. Three rules decided how each one works:
 Nothing on this page has been proven by this repository yet. [Still to prove](#still-to-prove) lists
 what the documentation leaves open.
 
+![The five routes, and what carries each one](diagrams/export/siembiosis-Routes.svg)
+
+The drawing is [docs/diagrams/siembiosis.drawio](diagrams/siembiosis.drawio). Edit it in draw.io, then run
+`just diagrams`.
+
 ## Microsoft to Splunk
 
 **Incidents.** The [Splunk Add-on for Microsoft Security](https://splunkbase.splunk.com/app/6207)

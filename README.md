@@ -31,6 +31,8 @@ identity where the products allow one.
 
 ## Routes
 
+![Five routes. Three go from Microsoft to Splunk: incidents through Microsoft Graph, raw Defender events through an Event Hub, and Sentinel tables through a data export rule and Event Hubs. Two go from Splunk to Sentinel: alerts through a webhook and a Logic App, and events through a syslog relay.](docs/diagrams/export/siembiosis-Routes.svg)
+
 | What moves | How it gets there | State |
 | --- | --- | --- |
 | Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph | Designed |
