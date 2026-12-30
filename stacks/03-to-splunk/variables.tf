@@ -106,7 +106,7 @@ variable "short" {
 }
 
 variable "splunk_certificate" {
-  description = "The public certificate Splunk signs in with, as PEM text. Whoever runs Splunk makes the pair and keeps the private key. With this and splunk_second_certificate both null the app registration has none, so nothing can sign in as it. `just rotate-certificate` keeps it for you."
+  description = "The public certificate Splunk signs in with, as PEM text. Whoever runs Splunk makes the pair and keeps the private key. With this and splunk_second_certificate both null the app registration has none, so nothing can sign in as it. `ldo-siem certificate rotate` keeps it for you."
   type        = string
   default     = null
 
@@ -117,7 +117,7 @@ variable "splunk_certificate" {
 }
 
 variable "splunk_second_certificate" {
-  description = "A second public certificate for Splunk, held beside splunk_certificate, as PEM text. Splunk can sign in with either, so it changes from an old certificate to a new one when it suits and loses nothing in between. Neither comes first: `just rotate-certificate` puts a new certificate in whichever of the two is empty, and `just retire-certificate` empties the one that expires sooner."
+  description = "A second public certificate for Splunk, held beside splunk_certificate, as PEM text. Splunk can sign in with either, so it changes from an old certificate to a new one when it suits and loses nothing in between. Neither comes first: `ldo-siem certificate rotate` puts a new certificate in whichever of the two is empty, and `ldo-siem certificate retire` empties the one that expires sooner."
   type        = string
   default     = null
 

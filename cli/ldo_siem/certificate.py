@@ -1,33 +1,29 @@
-#!/usr/bin/env python3
 """Give Microsoft a new certificate for Splunk, and take the old one away once Splunk has changed over.
 
-    certificate.py add splunk.crt.pem   keep a certificate beside the one already kept
-    certificate.py add                  the same, with the certificate the test server holds
-    certificate.py retire               stop keeping whichever expires sooner
-    certificate.py held                 what is kept, and whether the app registration has it
-    certificate.py show                 print the test server's public certificate
-    certificate.py new                  make a new pair on the test server, and print its certificate
+    ldo-siem certificate rotate splunk.crt.pem   add a certificate beside the one held, and apply
+    ldo-siem certificate rotate                  the same, with the certificate the test server holds
+    ldo-siem certificate retire                  take away whichever expires sooner, and apply
+    ldo-siem certificate list                    what is held, and whether the app registration has it
+    ldo-siem certificate show                    print the test server's public certificate
+    ldo-siem certificate new                     make a new pair on the test server, and print its certificate
 
 03-to-splunk holds up to two certificates for Splunk, and Splunk can sign in with either. So a change
-has no gap: `just rotate-certificate` adds the new one and applies, Splunk changes over when it suits,
-and `just retire-certificate` drops the old one. This script only changes what is kept in
-<workspace>.tfvars.json. The recipes apply 03-to-splunk afterwards, and 05-observability where it is in
-use, since that stack watches the day each certificate expires.
+has no gap: rotate adds the new one, Splunk changes over when it suits, and retire drops the old one.
+Both keep the change in <workspace>.tfvars.json and then apply 03-to-splunk, and 05-observability where
+it is in use, since that stack watches the day each certificate expires.
 
 Only a public certificate is ever kept. A file that holds a private key is refused.
 """
 
-import argparse
 import base64
 import binascii
 import datetime
 import hashlib
-import os
 import pathlib
 import re
 import sys
 
-import estate
+from ldo_siem import estate, stacks
 
 # The two places 03-to-splunk has for a certificate. Neither comes first.
 PLACES = ("splunk_certificate", "splunk_second_certificate")
@@ -128,7 +124,7 @@ def add(settings, pem):
         listed = "\n".join(f"  {place}: {describe(other)}" for place, other in held.items())
         raise SystemExit(
             f"Two certificates are kept already, and Splunk may be using either:\n{listed}\n"
-            "Once Splunk signs in with the newer, `just retire-certificate` drops the other. Then add this one."
+            "Once Splunk signs in with the newer, `ldo-siem certificate retire` drops the other. Then add this one."
         )
     return {**settings, free[0]: pem}, f"Kept as {free[0]}: {describe(pem)}."
 
@@ -144,18 +140,11 @@ def retire(settings):
 
 
 def on_server(names, script):
-    """What a script prints on the test server. Nothing can connect to it, so Azure runs the script there."""
-    try:
-        said = estate.az(
-            "vm", "run-command", "invoke", "--command-id", "RunShellScript",
-            "--resource-group", names.server_group, "--name", names.server,
-            "--scripts", script, "--query", "value[0].message", "--output", "tsv", text=True,
-        )
-    except estate.Refused as refused:
-        raise SystemExit(f"The test server {names.server} could not be asked: {refused}") from refused
-    if not BLOCK.search(said):
-        raise SystemExit(f"The test server {names.server} printed no certificate:\n{said}")
-    return public(said)
+    """The certificate a script prints on the test server."""
+    printed, complained = estate.on_server(names, script)
+    if not BLOCK.search(printed):
+        raise SystemExit(f"The test server {names.server} printed no certificate:\n{printed}\n{complained}".rstrip())
+    return public(printed)
 
 
 def registered(names):
@@ -184,7 +173,7 @@ def held(names, settings):
     """Each certificate kept, and whether the app registration has it yet."""
     certificates = kept(settings)
     if not certificates:
-        return f"No certificate is kept for {names.workspace}. `just rotate-certificate` keeps one."
+        return f"No certificate is kept for {names.workspace}. `ldo-siem certificate rotate` keeps one."
     there = registered(names)
     lines = []
     for place, pem in certificates.items():
@@ -193,48 +182,76 @@ def held(names, settings):
         elif thumbprint(pem) in there:
             state = f"on {names.app}"
         else:
-            state = f"not on {names.app} yet: apply to-splunk"
+            state = f"not on {names.app} yet: `ldo-siem apply to-splunk` puts it there"
         lines.append(f"{place}: {describe(pem)}, {state}")
     for other in sorted((there or set()) - {thumbprint(pem) for pem in certificates.values()}):
         lines.append(f"{names.app} also holds {other}, which is not kept here.")
     return "\n".join(lines)
 
 
-def main(arguments):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--workspace", default=os.environ.get("TF_WORKSPACE", "dev"), help="the environment, which is the Terraform workspace")
-    actions = parser.add_subparsers(dest="action", required=True)
-    put = actions.add_parser("add", help="keep a certificate beside the one already kept")
-    put.add_argument("file", nargs="?", type=pathlib.Path, help="the public certificate in PEM. Left out, the test server's own is taken")
-    actions.add_parser("retire", help="stop keeping the certificate that expires sooner")
-    actions.add_parser("held", help="what is kept, and whether the app registration has it")
-    actions.add_parser("show", help="print the test server's public certificate")
-    actions.add_parser("new", help="make a new pair on the test server, and print its public certificate")
-    actions.add_parser("watched", help="succeed when 05-observability is applied here, which watches the certificates")
-    chosen = parser.parse_args(arguments)
-    names = estate.Names(chosen.workspace)
+def watched(names):
+    """Whether 05-observability is applied here. It is never applied where it was not already."""
+    return bool(estate.az("group", "exists", "--name", names.observability_group))
 
-    if chosen.action == "show":
-        print(on_server(names, f"cat {FOLDER}/siembiosis.crt.pem"), end="")
-    elif chosen.action == "new":
-        print(on_server(names, NEW_PAIR), end="")
-    elif chosen.action == "held":
-        print(held(names, estate.read_settings(chosen.workspace)))
-    elif chosen.action == "watched":
-        sys.exit(0 if estate.az("group", "exists", "--name", names.observability_group) else 1)
+
+def applied(chosen, names):
+    """Apply what a change to the certificates touches, and say what Microsoft then holds."""
+    if chosen.no_apply:
+        print("Nothing is applied. Microsoft has the change once to-splunk is applied, and observability where it is in use.")
+        return 0
+    ended = stacks.operate(chosen.workspace, "apply", "to-splunk")
+    if ended:
+        print("to-splunk did not apply, so Microsoft does not have the change. It is kept: `ldo-siem apply to-splunk` tries again.", file=sys.stderr)
+        return ended
+    if watched(names):
+        ended = stacks.operate(chosen.workspace, "apply", "observability")
+        if ended:
+            print("observability did not apply, so its alert still watches the old certificates: `ldo-siem apply observability` tries again.", file=sys.stderr)
+            return ended
     else:
-        settings = estate.read_settings(chosen.workspace)
-        if chosen.action == "retire":
-            changed, said = retire(settings)
-        else:
-            # An empty name is no file: `just rotate-certificate` passes one when it is given none.
-            given = chosen.file if chosen.file and str(chosen.file) != "." else None
-            pem = public(given.read_text(encoding="utf-8")) if given else on_server(names, f"cat {FOLDER}/siembiosis.crt.pem")
-            changed, said = add(settings, pem)
-        if changed != settings:
-            estate.write_settings(chosen.workspace, changed)
-        print(said)
+        print(f"05-observability is not applied in {chosen.workspace}, so it is left alone.")
+    print(held(names, estate.read_settings(chosen.workspace)))
+    return 0
 
 
-if __name__ == "__main__":
-    main(sys.argv[1:])
+def rotate(chosen):
+    names = estate.Names(chosen.workspace)
+    settings = estate.read_settings(chosen.workspace)
+    pem = public(chosen.file.read_text(encoding="utf-8")) if chosen.file else on_server(names, f"cat {FOLDER}/siembiosis.crt.pem")
+    changed, said = add(settings, pem)
+    if changed is not settings:
+        estate.write_settings(chosen.workspace, changed)
+    print(said)
+    return applied(chosen, names)
+
+
+def drop(chosen):
+    names = estate.Names(chosen.workspace)
+    changed, said = retire(estate.read_settings(chosen.workspace))
+    estate.write_settings(chosen.workspace, changed)
+    print(said)
+    return applied(chosen, names)
+
+
+def register(commands, shared):
+    about = commands.add_parser("certificate", help="change the certificate Splunk signs in to Microsoft with", description=__doc__.partition("\n\n")[2])
+    actions = about.add_subparsers(dest="action", required=True, metavar="<action>")
+
+    put = actions.add_parser("rotate", parents=[shared], help="add a certificate beside the one held, and apply")
+    put.add_argument("file", nargs="?", type=pathlib.Path, help="the public certificate in PEM. Left out, the test server's own is taken")
+    put.set_defaults(run=rotate)
+
+    take = actions.add_parser("retire", parents=[shared], help="take away whichever certificate expires sooner, and apply")
+    take.set_defaults(run=drop)
+
+    for action in (put, take):
+        action.add_argument("--no-apply", action="store_true", help="keep the change and apply nothing")
+
+    listed = actions.add_parser("list", parents=[shared], help="what is held, the day each expires, and whether the app registration has it")
+    listed.set_defaults(run=lambda chosen: print(held(estate.Names(chosen.workspace), estate.read_settings(chosen.workspace))))
+
+    show = actions.add_parser("show", parents=[shared], help="print the test server's public certificate")
+    show.set_defaults(run=lambda chosen: print(on_server(estate.Names(chosen.workspace), f"cat {FOLDER}/siembiosis.crt.pem"), end=""))
+
+    new = actions.add_parser("new", parents=[shared], help="make a new pair on the test server, and print its public certificate")
+    new.set_defaults(run=lambda chosen: print(on_server(estate.Names(chosen.workspace), NEW_PAIR), end=""))

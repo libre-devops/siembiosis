@@ -1,22 +1,15 @@
 #!/usr/bin/env python3
-"""Tests for scripts/defender_stream.py. The Azure CLI is played by a function, so nothing is signed in to.
+"""Tests for `ldo-siem stream`. Defender is played by a function, so nothing is signed in to.
 
-Run: python3 -m unittest discover -s tests/scripts
+Run: python3 -m unittest discover -s tests/cli
 """
 
-import io
 import json
-import pathlib
-import sys
 import types
 import unittest
-import unittest.mock
-from contextlib import redirect_stderr, redirect_stdout
 
-REPOSITORY = pathlib.Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(REPOSITORY / "scripts"))
-
-import defender_stream  # noqa: E402  (the path is set on the line above)
+import support
+from ldo_siem import stream
 
 GROUP = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example/providers"
 NAMESPACE = f"{GROUP}/Microsoft.EventHub/namespaces/evhns-example"
@@ -30,8 +23,10 @@ class Defender:
         self.settings, self.bodies, self.refuse, self.forget = {}, [], refuse, forget
 
     def __call__(self, command, **_):
+        if command[1:3] == ["account", "show"]:
+            return types.SimpleNamespace(returncode=0, stdout=support.SUBSCRIPTION, stderr="")
         method, address = (command[command.index(option) + 1] for option in ("--method", "--url"))
-        if command[command.index("--resource") + 1] != defender_stream.AUDIENCE:
+        if command[command.index("--resource") + 1] != stream.AUDIENCE:
             raise AssertionError("the token has to be for Defender")
         if self.refuse == method:
             return types.SimpleNamespace(returncode=1, stdout="", stderr="Forbidden")
@@ -48,11 +43,9 @@ class Defender:
         return types.SimpleNamespace(returncode=0, stdout=answer, stderr="")
 
 
-class Streams(unittest.TestCase):
+class Streams(support.Estate):
     def run_script(self, defender, *arguments):
-        with unittest.mock.patch.object(defender_stream.subprocess, "run", defender), redirect_stdout(io.StringIO()) as printed:
-            defender_stream.main(list(arguments))
-        return printed.getvalue()
+        return self.ldo_siem("stream", *arguments, azure=defender)
 
     def test_a_tenant_with_no_stream(self):
         self.assertIn("streams nothing", self.run_script(Defender(), "show"))
@@ -108,10 +101,29 @@ class Streams(unittest.TestCase):
             with self.subTest(resource_id), self.assertRaisesRegex(SystemExit, "not the resource id"):
                 self.run_script(Defender(), "set", "--name", "siembiosis", "--event-hub-namespace-id", resource_id, "--event-hub", "defender")
 
-    def test_a_namespace_needs_its_hub(self):
-        with redirect_stderr(io.StringIO()) as printed, self.assertRaises(SystemExit):
-            defender_stream.main(["set", "--name", "siembiosis", "--event-hub-namespace-id", NAMESPACE])
-        self.assertIn("--event-hub is needed", printed.getvalue())
+    def test_a_namespace_of_your_own_needs_its_hub(self):
+        defender = Defender()
+        with self.assertRaisesRegex(SystemExit, "--event-hub is needed"):
+            self.run_script(defender, "set", "--event-hub-namespace-id", NAMESPACE)
+        self.assertEqual(defender.bodies, [])
+
+    def test_with_nothing_said_it_streams_to_the_hub_03_to_splunk_made(self):
+        defender = Defender()
+        printed = self.run_script(defender, "set")
+        (body,) = defender.bodies
+        self.assertEqual(body["id"], "siembiosis")
+        self.assertEqual(
+            body["eventHubProperties"],
+            {
+                "eventHubResourceId": f"/subscriptions/{support.SUBSCRIPTION}/resourceGroups/rg-sym-uks-dev-003/providers/Microsoft.EventHub/namespaces/evhns-sym-uks-dev-bclj-003",
+                "subscriptionId": support.SUBSCRIPTION,
+                "resourceGroup": "rg-sym-uks-dev-003",
+                "namespace": "evhns-sym-uks-dev-bclj-003",
+                "name": "evh-defender",
+            },
+        )
+        self.assertIn("siembiosis: event hub evh-defender in evhns-sym-uks-dev-bclj-003, 10 tables", printed)
+        self.assertIn("streams nothing", self.run_script(defender, "remove"))
 
 
 if __name__ == "__main__":

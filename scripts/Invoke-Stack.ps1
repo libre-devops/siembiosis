@@ -6,7 +6,7 @@
     Runs one Terraform operation over the stacks under stacks/, the way the libre-devops/terraform-azure
     action does it: format, validate, tflint and trivy before a plan, the Conftest policies against it,
     and the state account's firewall opened to this machine for the run and shut again afterwards.
-    `just plan`, `just apply` and `just destroy` call this.
+    `ldo-siem plan`, `apply` and `destroy` call this, with the settings kept for the environment.
 
     Sign in first with the Azure CLI (az login), and say where the state is kept:
     TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT and TFSTATE_BLOB_CONTAINER.

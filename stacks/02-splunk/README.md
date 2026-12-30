@@ -36,8 +36,8 @@ You bring them:
 account.
 
 ```sh
-just set admin_ip_rules '["203.0.113.7"]'   # your own public address
-just apply splunk
+./ldo-siem set admin_ip_rules '["203.0.113.7"]'   # your own public address
+./ldo-siem apply splunk
 ```
 
 **2. Upload the files,** each to its own container. The account's name is in the stack's outputs.
@@ -59,29 +59,29 @@ tar -czf siembiosis_events.tgz -C stacks/04-to-sentinel/splunk-server siembiosis
 [Splunk's General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html).
 
 ```sh
-just set accept_splunk_terms true
-just set defender_enabled true
-just apply splunk
+./ldo-siem set accept_splunk_terms true
+./ldo-siem set defender_enabled true
+./ldo-siem apply splunk
 ```
 
 **4. Get the certificate** Splunk's add-ons sign in to Microsoft with. The VM made it on its first
 boot, and its private key never leaves the VM.
 
 ```sh
-just certificate
+./ldo-siem certificate show
 ```
 
-[03-to-splunk](../03-to-splunk/README.md) takes it from there, with `just rotate-certificate`. Set `test_server_enabled` in that stack and in
-[04-to-sentinel](../04-to-sentinel/README.md), and they find this server's network and address by the names
-this stack gives them.
+[03-to-splunk](../03-to-splunk/README.md) takes it from there, with `./ldo-siem certificate rotate`. Set
+`test_server_enabled` in that stack and in [04-to-sentinel](../04-to-sentinel/README.md), and they find
+this server's network and address by the names this stack gives them.
 
 **5. Put Azure Monitor Agent on it**, once [04-to-sentinel](../04-to-sentinel/README.md#events) is applied.
 The agent fetches that stack's rule, which says which files to read. The rule is known by its name, so there
 is no id to copy.
 
 ```sh
-just set azure_monitor_agent_enabled true
-just apply splunk
+./ldo-siem set azure_monitor_agent_enabled true
+./ldo-siem apply splunk
 ```
 
 To save money, switch the VM off between tests with `az vm deallocate`. Start it again before the next

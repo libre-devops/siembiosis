@@ -23,27 +23,31 @@ tables they land in.
 of the search heads.
 
 ```sh
-just set splunk_ip_addresses '["203.0.113.10"]'
-just apply to-sentinel
+./ldo-siem set splunk_ip_addresses '["203.0.113.10"]'
+./ldo-siem apply to-sentinel
 ```
 
 For the server `02-splunk` builds, set `test_server_enabled` instead. The stack finds that server's
 address by name and lets it call, so there is no address to copy.
 
 ```sh
-just set test_server_enabled true
-just apply to-sentinel
+./ldo-siem set test_server_enabled true
+./ldo-siem apply to-sentinel
 ```
 
-**2. Try it without Splunk**, from an address you listed. The sample becomes a row in `SplunkAlerts_CL`,
-and then an incident.
+**2. Try it without Splunk**, from an address you listed. The command posts an alert as Splunk would,
+marked so that nothing older is mistaken for it, and waits for the row in `SplunkAlerts_CL` and then for
+the incident. The incident is real, of Informational severity: close it when you have seen it.
 
 ```sh
-curl -H 'Content-Type: application/json' -d @tests/samples/splunk-webhook.json "$(just webhook)"
+./ldo-siem prove alerts
 ```
 
-**3. Give the Splunk team the address and the `splunk_settings` output.** `just webhook` prints the
-address. It is signed, so hand it over as you would a password. On each alert they choose, they:
+`--from test-server` has the server `02-splunk` builds post it, when your own address is not one the
+webhook lets call. `--from hand` prints the post for the Splunk team to run, and waits.
+
+**3. Give the Splunk team the address and the `splunk_settings` output.** `./ldo-siem webhook show` prints
+the address. It is signed, so hand it over as you would a password. On each alert they choose, they:
 
 - add the **Webhook** action with that address
 - set it to trigger **For each result**, because the webhook only ever sends the first one.
@@ -61,11 +65,11 @@ allowlist.sentinel = <webhook_allow_list>
 puts it in `etc/system/local`. There Splunk 10.4.6 ignored it and called any address at all, because the
 webhook app's own default comes first.
 
-If the address leaks, make a new one and hand that over. The old one stops working at once.
+If the address leaks, make a new one and hand that over. The old one stops working at once, so every
+alert in Splunk that posts to it needs the new one. The allow list does not change.
 
 ```sh
-az rest --method post --body '{"keyType": "Primary"}' \
-  --url "https://management.azure.com<logic_app_id>/regenerateAccessKey?api-version=2019-05-01"
+./ldo-siem webhook rotate
 ```
 
 ### What the incident says
@@ -151,16 +155,16 @@ For the agent, give the stack the server's resource id. The agent fetches the ru
 with the events written after that.
 
 ```sh
-just set splunk_server_ids '{"hf01": "<resource id>"}'
-just apply to-sentinel
+./ldo-siem set splunk_server_ids '{"hf01": "<resource id>"}'
+./ldo-siem apply to-sentinel
 ```
 
 For Vector, say which app registration it signs in as. `{}` is the one `03-to-splunk` made, which Splunk
 already has a certificate for. The stack finds it by name, so there are no ids to copy.
 
 ```sh
-just set vector_identity '{}'
-just apply to-sentinel
+./ldo-siem set vector_identity '{}'
+./ldo-siem apply to-sentinel
 terraform -chdir=stacks/04-to-sentinel output -json vector_settings > siembiosis.json
 ```
 
@@ -187,6 +191,14 @@ AmbientCapabilities=CAP_DAC_READ_SEARCH
 
 Vector starts with everything in the folder, so do not put it on a server whose agent has sent the same
 files.
+
+**4. See one event arrive.** The command prints a line to write in the events folder, marked so that
+nothing older is mistaken for it, and waits for it in `SplunkEvents_CL`. With `--from test-server` it
+writes the line on the server `02-splunk` builds itself.
+
+```sh
+./ldo-siem prove events
+```
 
 ### What the table holds
 

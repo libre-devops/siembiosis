@@ -66,7 +66,7 @@ run "the_logic_app_carries_the_alert_and_changes_nothing" {
 
   assert {
     condition     = keys(jsondecode(local.definition).triggers) == ["When_a_Splunk_alert_fires"]
-    error_message = "`just webhook` asks for the address of the trigger by this name."
+    error_message = "`ldo-siem webhook show` asks for the address of the trigger by this name."
   }
 }
 

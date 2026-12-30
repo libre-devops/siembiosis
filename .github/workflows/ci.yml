@@ -176,6 +176,10 @@ jobs:
       - name: Run the script tests
         run: python3 -m unittest discover -s tests/scripts
 
+      # ldo-siem is the same: Azure is played by a function, so nothing is signed in to.
+      - name: Run ldo-siem's tests
+        run: python3 -m unittest discover -s tests/cli
+
       # shellcheck comes with the runner. These are the scripts that run on the Splunk VM.
       - name: shellcheck over the shell scripts
         run: git ls-files '*.sh' | xargs shellcheck

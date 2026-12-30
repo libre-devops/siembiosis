@@ -1,5 +1,5 @@
 # CodeQL's security-and-quality queries, written to the repository's code scanning: the workflows
-# (actions) and the scripts under scripts/ and tests/ (python). CodeQL does not read Terraform.
+# (actions) and the Python under cli/, scripts/ and tests/. CodeQL does not read Terraform.
 # Weekly too, since new queries need no change here to matter.
 name: CodeQL
 
@@ -33,7 +33,7 @@ jobs:
           # The workflows themselves.
           - language: actions
             build-mode: none
-          # The scripts and their tests.
+          # ldo-siem, the scripts and their tests.
           - language: python
             build-mode: none
     steps:

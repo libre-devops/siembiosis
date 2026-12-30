@@ -24,38 +24,41 @@ Privileged Role Administrator.
 ## Use it
 
 **1. Give it Splunk's public certificate.** Whoever runs Splunk makes the pair, keeps the private key and
-gives you the certificate. `just rotate-certificate` keeps it with the environment's settings and applies
-the stack.
+gives you the certificate. `./ldo-siem certificate rotate` keeps it with the environment's settings and
+applies the stack.
 
 ```sh
-just rotate-certificate splunk.crt.pem
+./ldo-siem certificate rotate splunk.crt.pem
 ```
 
-The server `02-splunk` builds made a pair of its own, which the same recipe fetches when it is given no
+The server `02-splunk` builds made a pair of its own, which the same command fetches when it is given no
 file. `test_server_enabled` gives that server a private endpoint to the hubs. The stack finds its network
 by name, so there are no ids to copy.
 
 ```sh
-just set test_server_enabled true
-just rotate-certificate
+./ldo-siem set test_server_enabled true
+./ldo-siem certificate rotate
 ```
 
 **2. Turn on Defender's stream.** It is a setting of the tenant, so it is not in Terraform. Sign in with
-`az login` as a Security Administrator who is also a Contributor on the namespace. The
-`defender_stream_target` output holds the id.
+`az login` as a Security Administrator who is also a Contributor on the namespace. The command finds the
+namespace by its name, and streams to `evh-defender`.
 
 ```sh
-python3 scripts/defender_stream.py set --name siembiosis \
-  --event-hub-namespace-id <id> --event-hub evh-defender
+./ldo-siem stream set
 ```
+
+`./ldo-siem stream show` lists what the tenant streams, and where to.
 
 **3. See what reaches the hub** before Splunk has anything to do with it. You need
 `Azure Event Hubs Data Receiver` yourself for this.
 
 ```sh
 python3 -m pip install azure-eventhub azure-identity
-python3 scripts/read_hub.py --namespace <namespace>.servicebus.windows.net --hub evh-defender
+./ldo-siem hub read
 ```
+
+It reads `evh-defender` unless you name the other hub, as in `./ldo-siem hub read evh-sentinel`.
 
 Once the hubs are closed to the internet, run it from the network with the private endpoint.
 
@@ -67,8 +70,8 @@ Defender Event Hub input.
 in the same region.
 
 ```sh
-just set sentinel_tables '["AuditLogs", "SigninLogs"]'
-just apply to-splunk
+./ldo-siem set sentinel_tables '["AuditLogs", "SigninLogs"]'
+./ldo-siem apply to-splunk
 ```
 
 A new rule can take half an hour to start, and it sends what arrives from then on, never what is
@@ -77,8 +80,8 @@ and Azure charges for each GB that is. The Splunk team reads `evh-sentinel` with
 Microsoft Cloud Services: an Azure account with the same certificate, and an Azure Event Hub input that
 keeps the default sourcetype, `mscs:azure:eventhub`.
 
-To stop Defender's stream, run `python3 scripts/defender_stream.py remove --name siembiosis`. Do that before
-you destroy the stack: Defender keeps the setting when its hub is gone.
+To stop Defender's stream, run `./ldo-siem stream remove`. Do that before you destroy the stack:
+Defender keeps the setting when its hub is gone.
 
 ## A new certificate
 
@@ -86,24 +89,25 @@ A certificate expires, and the app registration holds two so that changing one h
 sign in with either.
 
 1. Whoever runs Splunk makes a new pair and gives you the certificate. On the server `02-splunk` builds,
-   `just new-certificate` makes it, and keeps the pair in use beside it.
-2. `just rotate-certificate splunk.crt.pem` adds it beside the old one and applies. With no file it takes
-   the test server's.
+   `./ldo-siem certificate new` makes it, and keeps the pair in use beside it.
+2. `./ldo-siem certificate rotate splunk.crt.pem` adds it beside the old one and applies. With no file
+   it takes the test server's.
 3. The Splunk team changes the add-ons' account over to the new pair, when it suits them. So does
    anybody who runs Vector with the old one.
-4. `just retire-certificate` takes the older certificate away, and applies. From then on it is refused.
+4. `./ldo-siem certificate retire` takes the older certificate away, and applies. From then on it is
+   refused.
 
-`just certificates` shows what is held, the day each expires, and whether the app registration has it.
-A file with a private key in it is refused: only the certificate leaves Splunk.
+`./ldo-siem certificate list` shows what is held, the day each expires, and whether the app registration
+has it. A file with a private key in it is refused: only the certificate leaves Splunk.
 
-Where [05-observability](../05-observability/README.md) is applied, both recipes apply it too. Its alert
+Where [05-observability](../05-observability/README.md) is applied, both commands apply it too. Its alert
 names a certificate from 30 days before its last day until it is retired.
 
 ## Settings
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `splunk_certificate`, `splunk_second_certificate` | none | The public certificates, as PEM text. `just rotate-certificate` keeps them. Nothing can sign in as the app without one. |
+| `splunk_certificate`, `splunk_second_certificate` | none | The public certificates, as PEM text. `./ldo-siem certificate rotate` keeps them. Nothing can sign in as the app without one. |
 | `event_hub_public_network_access_enabled` | `true` | `false` leaves only private endpoints and Microsoft's trusted services. Defender's events and the Sentinel tables still arrive. |
 | `event_hub_retention_days` | `7` | How long a hub keeps an event, and so how long Splunk can be down without losing one. |
 | `sentinel_tables` | none | The Sentinel tables to send. A table Splunk writes to is refused. |
