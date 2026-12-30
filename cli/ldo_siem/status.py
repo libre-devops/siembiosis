@@ -158,22 +158,31 @@ def hubs(found):
     return lines
 
 
-def alerts(found):
-    """Splunk's alerts: how the Logic App's runs went in the last day, and when an alert last arrived."""
+def runs_of(found, purpose="alerts"):
+    """A Logic App's runs in the last day, how many of them failed, and how to say how many there were.
+    Nothing at all where the Logic App is not there."""
     since = (found.now - datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         answer = estate.az(
-            "rest", "--method", "get", "--url", f"{webhook.workflow(found.names)}/runs",
+            "rest", "--method", "get", "--url", f"{webhook.workflow(found.names, purpose)}/runs",
             "--url-parameters", f"api-version={webhook.VERSION}", "$top=250", f"$filter=startTime ge {since}",
         )
     except estate.Refused as refused:
         if estate.absent(refused):
-            return OFF, f"There is no Logic App {found.names.logic_app}: 04-to-sentinel is not applied"
+            return None
         raise
     # Azure gives the newest 250 and a link to the rest. That is enough to say whether runs fail.
     runs = answer.get("value", [])
     counted = f"the latest {len(runs)}" if answer.get("nextLink") else f"{len(runs)}"
-    failed = [run for run in runs if run["properties"]["status"] in ("Failed", "TimedOut", "Aborted")]
+    return runs, [run for run in runs if run["properties"]["status"] in ("Failed", "TimedOut", "Aborted")], counted
+
+
+def alerts(found):
+    """Splunk's alerts: how the Logic App's runs went in the last day, and when an alert last arrived."""
+    ran = runs_of(found)
+    if ran is None:
+        return OFF, f"There is no Logic App {found.names.logic_app}: 04-to-sentinel is not applied"
+    _, failed, counted = ran
     if failed:
         return LOOK, f"{len(failed)} of the Logic App's {counted} runs in the last day did not finish: resubmit them from its run history"
     (row,) = found.query(ALERTS, "P30D") or [{"LastAlert": None, "Alerts": 0}]
@@ -181,6 +190,22 @@ def alerts(found):
     if not last:
         return QUIET, "No alert has arrived in 30 days. `ldo-siem prove alerts` sends one through"
     return OK, f"The last alert arrived {ago(last, found.now)}, and none of {counted} runs in the last day failed"
+
+
+def changes(found):
+    """Changes to incidents that somebody asked for in Splunk: how the second Logic App's runs went in the last day."""
+    if not terraform.sends_back(found.workspace):
+        return OFF, "sync_back is not true: Microsoft Sentinel leads, and no change comes back from Splunk"
+    ran = runs_of(found, "incidents")
+    if ran is None:
+        return OFF, f"There is no Logic App {found.names.incidents_logic_app}: 04-to-sentinel is not applied with sync_back"
+    runs, failed, counted = ran
+    if failed:
+        return LOOK, f"{len(failed)} of the Logic App's {counted} runs in the last day failed: its run history says why, and Splunk sends a change three times"
+    if not runs:
+        return QUIET, "No change has come from Splunk in the last day"
+    stood = sum(run["properties"]["status"] == "Cancelled" for run in runs)
+    return OK, f"None of {counted} runs in the last day failed" + (f", and in {stood} Sentinel's own change stood" if stood else "")
 
 
 def events(found):
@@ -228,6 +253,7 @@ CHECKS = (
     (None, hubs),
     ("Splunk alerts to Sentinel", alerts),
     ("Splunk events to Sentinel", events),
+    ("Incident changes to Sentinel", changes),
     ("Rows Azure refused", refused),
     ("Splunk's certificates", certificates),
 )

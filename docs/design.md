@@ -99,6 +99,7 @@ way in.
 | Sentinel tables to Splunk | Pull | Splunk's add-on, and holds it open | The Event Hub the export rule writes to | 443 or 5671, by the input's Transport Type | The same certificate and role |
 | Splunk alerts to Sentinel | Push | Splunk, as each alert fires | The Logic App's signed address | 443 | The signature in the address, from the addresses you list |
 | Splunk events to Sentinel | Push | The sender on Splunk's server | The data collection endpoint | 443 | The server's own identity, or with Vector the app registration's certificate |
+| Changes to incidents, to Sentinel, with `sync_back` | Push | Splunk, every five minutes while a change is due | A second Logic App's signed address | 443 | The signature in the address, from the addresses you list |
 
 Each boundary is also a [Terraform policy](../policies/README.md), so a plan that opens a way into
 Splunk's network, lets Splunk write where it only reads, or opens the Logic App to anybody is reported.
@@ -118,7 +119,7 @@ be taken without the other. The `direction` setting says which, and
 | --- | --- | --- |
 | `pull` | Microsoft's incidents and events, into Splunk. Nothing is written to Sentinel | 01, 03, 05, and 06 with the test server |
 | `push` | Splunk's alerts and events, into Sentinel. Nothing is read from Microsoft | 01, 04, 05 |
-| `both`, the default | Both of those. Each SIEM sees what the other found, and neither changes what the other holds | All of them |
+| `both`, the default | Both of those. Each SIEM sees what the other found, and neither changes what the other holds unless [`sync_back`](#sync) says so | All of them |
 
 Below the direction, each route has a switch of its own: `sentinel_tables` for the tables,
 `azure_monitor_agent_enabled` and `vector_identity` for the events, and the webhook for the alerts, which
@@ -135,19 +136,19 @@ Each direction could have gone the other way round. Neither does, because both n
 
 ### Sync
 
-One SIEM leads and the other follows. The leader's state of an incident is copied to the follower, and a
-change made on the follower stays there. Microsoft Sentinel leads and Splunk follows. Both ways is an
-option, and never the default.
+One SIEM leads and the other follows. The leader's state of an incident is copied to the follower.
+Microsoft Sentinel leads and Splunk follows. Both ways is an option, `sync_back`, and never the default:
+with it, a change somebody makes in Splunk is made in Sentinel too.
 
 What is kept in step is an incident's status, the reason it was closed with, its severity and its owner.
 Comments are not.
 
-**Sentinel to Splunk is built.** Most of it was there: Sentinel writes a row to `SecurityIncident` each
-time an incident changes, the data export rule sends the row to the hub, and Splunk's add-on indexes it.
-The app [siembiosis_incidents](../stacks/03-to-splunk/README.md#incidents-kept-in-step) adds the rest.
-Every five minutes a search reads the rows Splunk indexed in the last day, and writes each incident's
-newest state to a lookup of the same name, which any search or dashboard reads. It opens no connection:
-nothing more is asked of Microsoft, and nothing is sent to it.
+**Sentinel to Splunk.** Most of it was there: Sentinel writes a row to `SecurityIncident` each time an
+incident changes, the data export rule sends the row to the hub, and Splunk's add-on indexes it. The app
+[siembiosis_incidents](../stacks/03-to-splunk/README.md#incidents-kept-in-step) adds the rest. Every five
+minutes a search reads the rows Splunk indexed in the last day, and writes each incident's newest state
+to a lookup of the same name, which any search or dashboard reads. It opens no connection: nothing more
+is asked of Microsoft, and nothing is sent to it.
 
 - **The lookup is Splunk's incident.** Splunk has none of its own without Splunk Enterprise Security.
   Enterprise Security's own findings are not written yet.
@@ -161,14 +162,46 @@ nothing more is asked of Microsoft, and nothing is sent to it.
   holds a workspace's incidents only where the workspace is connected to the Defender portal, and the
   table has them either way.
 
-**Splunk leading, and both ways, are not built.** Either is a push from Splunk: a change made to the
-lookup, sent through a webhook to something at Microsoft that may change an incident. That keeps to the
-rule above, since Splunk's side still opens the connection. The add-on ships an alert action that could
-carry it, Defender Update Incident via Graph API, which has not been tried here.
-[Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/security-incident-update) asks for
-`SecurityIncident.ReadWrite.All` to change an incident, and the app registration has
-`SecurityIncident.Read.All` and no more. Both ways also needs a rule for two changes to one incident at
-once.
+**Splunk to Sentinel, with `sync_back`.** It is a push, so Splunk's side still opens the connection, and
+it takes both directions: the change goes out through
+[04-to-sentinel](../stacks/04-to-sentinel/README.md#changes-to-incidents), about an incident Splunk
+learnt of through 03-to-splunk.
+
+1. **In Splunk a change is asked for.** Somebody runs the macro `siembiosis_incidents_change` over the
+   incident's row of the lookup. The lookup itself is not changed: it goes on saying what Sentinel
+   says. The change is kept in a second lookup, `siembiosis_incident_changes`, with what the first one
+   said of the incident at the time.
+2. **A search sends it.** Every five minutes each change that is due goes to a second Logic App through
+   Splunk's webhook, one change to a call.
+3. **The Logic App makes it, while Sentinel still says what Splunk saw.** It reads the incident and
+   holds its status, closing reason, severity and owner against what Splunk saw. Where they are the
+   same it writes the change. Where they differ, somebody changed the incident in Sentinel after Splunk
+   last heard, and the run ends as cancelled. That is the rule for two changes at once: Sentinel leads,
+   so its own change stands.
+4. **Splunk learns how it ended from what Sentinel sends back.** The change Sentinel made is a new row
+   of `SecurityIncident` like any other, and reaches the lookup the way every row does. A change is
+   `done` when the lookup says what was asked for, `overtaken` when it says something other than what
+   it said at the time, and `replaced` when a later change was asked of the same incident first.
+   Nothing at Microsoft calls Splunk to say so.
+
+- **A change is sent until it shows.** Splunk's webhook does not wait for an answer, so a change that
+  has not shown is sent again twenty minutes later, three times in all, and then ends as `gave up`.
+  The same change twice does no harm: the second time Sentinel says it already.
+- **A change made in between is not written over.** The Logic App writes with the etag it read, so
+  where Sentinel changed the incident between the two, Sentinel refuses the write. The run fails, and
+  the change is held against Sentinel's new state the next time it is sent.
+- **Splunk itself can still change nothing at Microsoft.** Its certificate reads, as before. What
+  changes an incident is the Logic App, as its own identity, with a role made for it that reads and
+  writes incidents and nothing else, given at the one workspace. Microsoft's own role for the work,
+  Microsoft Sentinel Responder, also reads every table and runs playbooks.
+- **A run that fails raises an incident.** The rule `Splunk incident change not made` watches the
+  Logic App. A cancelled run is not a failure, and raises nothing.
+- **Who may ask is who may write the lookup of changes,** which is an admin in Splunk until the Splunk
+  team gives a role of analysts write on it.
+
+**Not built.** Splunk leading, with Sentinel as the follower. Comments. Splunk Enterprise Security's own
+findings in place of the lookup. One Splunk sending changes to more than one workspace: its search has
+one address.
 
 ## Signing in
 
@@ -214,6 +247,11 @@ forwarded. Without both, one event goes round for ever, and each side charges fo
 Incidents need a third rule, because Splunk reads every incident, those its own alerts raised included.
 A Splunk alert about an incident Defender already has is kept in the table and raises nothing.
 
+With `sync_back` a change goes round once and stops. What Sentinel says of an incident is written to
+the lookup of incidents and to nothing else. Only a change somebody asked for in Splunk is kept in the
+lookup of changes, and only that lookup is sent. The change the Logic App makes comes back as a row like
+any other, is written to the lookup of incidents, and ends there.
+
 ## Watching the routes
 
 A route that stops says nothing. Splunk's certificate expires, and the one the test server makes lasts
@@ -237,6 +275,11 @@ a rule read, so a route that has been silent for longer raises nothing more.
 Azure sends a namespace's metrics to a workspace as one figure for all its hubs, so the two hubs are
 watched as one. A Splunk that cannot reach the Logic App is not watched at all: nothing in Azure knows
 there was an alert.
+
+Each Logic App's failed runs are watched from [04-to-sentinel](../stacks/04-to-sentinel/README.md), by a
+rule that raises an incident: `Splunk alert not written`, and with `sync_back`
+`Splunk incident change not made`. `ldo-siem status` counts the same runs, and says of the second
+Logic App how often Sentinel's own change stood.
 
 ## Looking after it
 

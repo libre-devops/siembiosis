@@ -95,6 +95,7 @@ class Status(support.Estate):
                 "Sentinel tables to Splunk": ("ok", "evh-sentinel: 30 arrived and 30 were read in the last 6 hours"),
                 "Splunk alerts to Sentinel": ("ok", "The last alert arrived 3 hours ago, and none of 2 runs in the last day failed"),
                 "Splunk events to Sentinel": ("ok", "hf01 sent 3 hours ago; hf02 sent 4 minutes ago"),
+                "Incident changes to Sentinel": ("off", "sync_back is not true: Microsoft Sentinel leads, and no change comes back from Splunk"),
                 "Rows Azure refused": ("ok", "No rule refused a row in the last day"),
                 "Splunk's certificates": ("ok", f"{certificate.thumbprint(GOOD)[:8]} has 366 days left"),
             },
@@ -199,6 +200,22 @@ class Status(support.Estate):
         absent = self.gather(healthy((("rest", "/runs"), support.Refuse("Not Found({\"error\":{\"code\":\"ResourceNotFound\"}})"))))
         self.assertEqual(absent["Splunk alerts to Sentinel"], ("off", "There is no Logic App logic-sym-uks-dev-004: 04-to-sentinel is not applied"))
 
+    def test_the_way_back_is_judged_by_its_own_logic_apps_runs(self):
+        about = "Incident changes to Sentinel"
+        estate.write_settings("dev", {"splunk_certificate": GOOD, "sync_back": True})
+        theirs = ("rest", "-incidents-004/runs")
+        azure = healthy((theirs, {"value": [run("Succeeded", 1), run("Cancelled", 2), run("Succeeded", 3)]}))
+        self.assertEqual(self.gather(azure)[about], ("ok", "None of 3 runs in the last day failed, and in 1 Sentinel's own change stood"))
+        self.assertTrue(any("/workflows/logic-sym-uks-dev-incidents-004/runs" in " ".join(command) for command in azure.asked))
+        self.assertEqual(self.gather(healthy((theirs, {"value": [run("Succeeded", 1)]})))[about], ("ok", "None of 1 runs in the last day failed"))
+        self.assertEqual(self.gather(healthy((theirs, {"value": []})))[about], ("quiet", "No change has come from Splunk in the last day"))
+        failed = self.gather(healthy((theirs, {"value": [run("Failed", 1), run("Cancelled", 2)]})))[about]
+        self.assertEqual(failed, ("LOOK", "1 of the Logic App's 2 runs in the last day failed: its run history says why, and Splunk sends a change three times"))
+        absent = self.gather(healthy((theirs, support.Refuse("Not Found({\"error\":{\"code\":\"ResourceNotFound\"}})"))))[about]
+        self.assertEqual(absent, ("off", "There is no Logic App logic-sym-uks-dev-incidents-004: 04-to-sentinel is not applied with sync_back"))
+        # The alerts' own line is not about these runs.
+        self.assertEqual(self.gather(healthy((theirs, {"value": [run("Failed", 1)]})))["Splunk alerts to Sentinel"][0], "ok")
+
     def test_a_row_a_rule_refused_is_shown_with_its_reason(self):
         found = self.gather(healthy(DCRLogErrors=[{"Rule": "dcr-sym-uks-dev-004", "Refused": 12, "Message": "The column  'time'\n is not a number"}]))
         self.assertEqual(found["Rows Azure refused"], ("LOOK", "dcr-sym-uks-dev-004 refused 12: The column 'time' is not a number"))
@@ -235,6 +252,8 @@ class Status(support.Estate):
         signed_out = support.Refuse("ERROR: Please run 'az login' to setup account.")
         found = self.gather(support.Azure((("account", "show"), signed_out), ((), signed_out)))
         days = found.pop("Splunk's certificates")
+        # Nothing is asked about a way back that is not switched on.
+        self.assertEqual(found.pop("Incident changes to Sentinel")[0], "off")
         self.assertEqual(set(found.values()), {("unknown", "Please run 'az login' to setup account.")})
         self.assertEqual(days, ("ok", f"{certificate.thumbprint(GOOD)[:8]} has 366 days left"))
 
@@ -255,7 +274,7 @@ class Status(support.Estate):
 
     def test_json_is_for_a_program(self):
         listed = json.loads(self.ldo_siem("status", "--json", azure=healthy()))
-        self.assertEqual(len(listed), 7)
+        self.assertEqual(len(listed), 8)
         self.assertEqual(set(listed[0]), {"route", "state", "found"})
 
 
