@@ -11,6 +11,8 @@ locals {
   dns_link_name         = "pdnsvnl-${var.short}-${var.loc}-${local.env}-002"
   vm_subnet_name        = "snet-splunk-${local.vnet_name}"
   endpoints_subnet_name = "snet-pep-${local.vnet_name}"
+  # Azure gives a Bastion's subnet its name.
+  bastion_subnet_name = "AzureBastionSubnet"
 
   # Every Azure customer shares these two names, so each holds four letters worked out from the
   # subscription: the same on every run, and different for the next person.

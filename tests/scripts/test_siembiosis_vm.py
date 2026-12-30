@@ -67,6 +67,7 @@ class OnTheVm(unittest.TestCase):
             "SETTINGS": settings,
             "FILES": self.root / "files",
             "SPLUNK_ENVIRONMENT": self.root / "splunk.env",
+            "SPLUNK_PASSWORD": self.root / "splunk.password",
             "PAUSE_SECONDS": 0,
         }.items():
             patch = unittest.mock.patch.object(siembiosis, name, value)
@@ -98,6 +99,10 @@ class OnTheVm(unittest.TestCase):
             ],
         )
         self.assertEqual(stat.S_IMODE(environment.stat().st_mode), 0o600)
+        # The password on its own, for a role that sets Splunk up on the server as root.
+        password = self.root / "splunk.password"
+        self.assertEqual(password.read_text(), "Hunter2\n")
+        self.assertEqual(stat.S_IMODE(password.stat().st_mode), 0o600)
         self.assertEqual((self.root / "files" / "splunk" / "cloud.spl").read_text(), "content of cloud.spl")
         self.assertNotIn("Hunter2", printed)
         tokens = {url.partition("?")[0]: token for url, token in azure.asked}
@@ -138,6 +143,7 @@ class OnTheVm(unittest.TestCase):
         self.assertEqual(printed.count("HTTP 403, asking again"), 2)
         self.assertTrue((self.root / "files" / "defender" / "mdatp_onboard.json").exists())
         self.assertFalse((self.root / "splunk.env").exists())
+        self.assertFalse((self.root / "splunk.password").exists())
 
     def test_a_missing_container_is_not(self):
         with self.assertRaisesRegex(SystemExit, "HTTP 404"):

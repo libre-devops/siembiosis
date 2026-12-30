@@ -26,8 +26,9 @@ Splunk, and alerts and raw events go from Splunk to Sentinel. Each route signs i
 identity where the products allow one.
 
 > [!NOTE]
-> All five routes have run in Azure. Splunk's two add-ons have not been tried yet, so on the three routes
-> into Splunk a script read the data in their place.
+> All five routes have run in Azure, four of them from end to end with Splunk's own add-ons. On the
+> fifth, raw Defender events reached the hub before the add-ons were there, and the add-on has since
+> read the hub and found it empty: no event has been through both yet.
 > [Proven so far](docs/design.md#proven-so-far) keeps the list.
 
 ## Routes
@@ -36,9 +37,9 @@ identity where the products allow one.
 
 | What moves | How it gets there | State |
 | --- | --- | --- |
-| Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph | Sign-in proven, add-on still to try |
-| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it | Proven as far as the hub, add-on still to try |
-| Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it | Proven as far as the hub, add-on still to try |
+| Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph | Proven |
+| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it | Proven as far as the hub, and the add-on reads the hub. No event has been through both yet |
+| Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it | Proven |
 | Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident | Proven |
 | Splunk events, to Sentinel | Splunk writes them to a folder, and Azure Monitor Agent or Vector sends them on to `SplunkEvents_CL` | Proven on Linux, with both |
 
@@ -58,6 +59,7 @@ asked to do, and what changes in a private network.
 | [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk |
 | [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel |
 | [05-observability](stacks/05-observability/README.md) | Alerts that email you when a route goes quiet, or Splunk's certificate is about to expire |
+| [06-splunk-addons](stacks/06-splunk-addons/README.md) | The add-ons on the test server, set up through a Bastion that is there only while it runs. Leave it out if you have Splunk |
 
 A stack finds what another one built by its name, so no id or address is copied from one to the next. Keep
 `short`, `loc` and the workspace the same in each.
@@ -112,7 +114,7 @@ when you need one, and `./ldo-siem <command> --help` what it takes.
 | `./ldo-siem status` | Says whether each route still carries data, and what was found. It ends with 1 when something needs a look, so a schedule can run it |
 | `./ldo-siem prove alerts`, `prove events` | Sends something marked through a route from Splunk, and waits for it in Sentinel |
 | `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
-| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all of them in order, with the settings kept |
+| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all of them in order, with the settings kept. With the test server in use, `apply all` also keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
 | `./ldo-siem certificate rotate`, `retire`, `list` | Changes the certificate Splunk signs in with, with no gap |
 | `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or makes a new one and puts the old one out of use |
 | `./ldo-siem stream show`, `set`, `remove` | Turns Defender's stream of raw events on or off |

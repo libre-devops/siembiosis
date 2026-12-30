@@ -3,24 +3,27 @@
 A Splunk server to prove the routes against. Leave this stack out if you already have Splunk.
 
 It stands in for a server on your own premises. Nothing on the internet can reach it: it has no
-public address, and the security group lets nothing in. It goes out through a NAT gateway.
+public address, and the security group lets in SSH from one subnet alone, which is kept for a Bastion
+and is empty until [06-splunk-addons](../06-splunk-addons/README.md) puts one there for the length of an
+apply. It goes out through a NAT gateway.
 
 ## What it deploys
 
 | What | Module | Notes |
 | --- | --- | --- |
 | Resource group `rg-<short>-<loc>-<env>-002` | `libre-devops/rg/azurerm` | Holds everything below. |
-| Network, security group, NAT gateway | `libre-devops/network`, `nsg`, `nat-gateway` and `public-ip` | One subnet for the VM, one for private endpoints. |
+| Network, security group, NAT gateway | `libre-devops/network`, `nsg`, `nat-gateway` and `public-ip` | One subnet for the VM, one for private endpoints, and an empty one for a Bastion. |
 | VM `vm-app-<short>-<loc>-<env>-002` | `libre-devops/linux-vm/azurerm` | Ubuntu 24.04 on its long-term kernel, 6.8. Splunk runs in [Splunk's own container](https://github.com/splunk/docker-splunk), pinned by digest. |
 | Storage account | `libre-devops/storage-account/azurerm` | Two containers for the files you upload. No shared keys. |
 | Key Vault | `libre-devops/keyvault/azurerm` | Splunk's administrator password, and an SSH key that Azure requires and nothing uses. |
+| Sign-in with Microsoft Entra ID | `libre-devops/vm-entra-login/azurerm` | For whoever holds `Virtual Machine Administrator Login` on the VM. Nobody does until 06-splunk-addons runs, and it takes the role away again. |
 | Defender for Servers Plan 1, on this VM only | `libre-devops/defender-for-cloud-resources/azapi` | Only with `defender_enabled`. |
 | Azure Monitor Agent | `libre-devops/linux-vm/azurerm` | Only with `azure_monitor_agent_enabled`. |
 
 The VM reads the files and the password as its own managed identity, over private endpoints. Splunk can
 write events to `/var/siembiosis/events`, which is emptied of anything three days old.
 
-The VM restarts once, a minute after the first apply, to change kernel. Splunk keeps the add-ons'
+The VM restarts once, a minute after it is built, to change kernel, and the apply waits three minutes for it. Splunk keeps the add-ons'
 checkpoints in its key value store, which is MongoDB 8.0, and that MongoDB
 [does not start on Linux 6.19 or later](https://jira.mongodb.org/browse/SERVER-121912). A container runs on
 its host's kernel, and Ubuntu 24.04 on Azure now follows the newest, so the VM moves to the one Ubuntu
@@ -80,8 +83,9 @@ boot, and its private key never leaves the VM.
 ```
 
 [03-to-splunk](../03-to-splunk/README.md) takes it from there, with `./ldo-siem certificate rotate`. Set
-`test_server_enabled` in that stack and in [04-to-sentinel](../04-to-sentinel/README.md), and they find
-this server's network and address by the names this stack gives them.
+`test_server_enabled`, and that stack and [04-to-sentinel](../04-to-sentinel/README.md) find this server's
+network and address by the names this stack gives them. [06-splunk-addons](../06-splunk-addons/README.md)
+then sets up the add-ons on it, so there is nothing to type into Splunk.
 
 **5. Put Azure Monitor Agent on it**, once [04-to-sentinel](../04-to-sentinel/README.md#events) is applied.
 The agent fetches that stack's rule, which says which files to read. The rule is known by its name, so there
@@ -96,7 +100,14 @@ To save money, switch the VM off between tests with `az vm deallocate`. Start it
 apply or destroy: Azure refuses to change a VM that is off, and the run stops with a 409.
 
 To add a file later, upload it and restart Splunk with `systemctl restart splunk`, through Azure's run
-command. Splunk Web listens on the VM alone, and this stack builds no way to open it in a browser.
+command. Splunk Web listens on the VM alone, and this stack builds no way to open it in a browser. The
+add-ons are set up without it, by [06-splunk-addons](../06-splunk-addons/README.md).
+
+A server that is built again, as it is when its first-boot settings change, makes a new certificate.
+`./ldo-siem apply all` carries it on: it asks the server for its certificate once this stack is applied,
+keeps it beside the one held, and goes on to the stacks that give it to Microsoft and set the add-ons up
+with it. To do the same by hand, run `./ldo-siem certificate rotate` and apply 06-splunk-addons. Either
+way, `./ldo-siem certificate retire` then drops the old one, which no server holds the key for any more.
 
 ## Settings
 
@@ -108,6 +119,7 @@ command. Splunk Web listens on the VM alone, and this stack builds no way to ope
 | `azure_monitor_agent_enabled` | `false` | Installs Azure Monitor Agent, which fetches the rule `04-to-sentinel` makes. Apply that stack first. |
 | `admin_ip_rules` | none | Addresses that reach the Key Vault and the storage account. An apply that makes the secrets needs yours. |
 | `address_space` | `10.60.0.0/24` | The network's range. |
+| `bastion_address_space` | `10.60.1.0/26` | A second range, for the subnet a Bastion goes in. Azure asks for a /26 or larger. |
 | `vm_size` | `Standard_D4s_v5` | Splunk asks for 4 vCPUs. Check your quota first. |
 | `splunk_image` | Splunk 10.4.6 | By digest. |
 | `short`, `loc`, `location` | `sym`, `uks`, `uksouth` | The names and the region. Keep them the same in every stack: that is how the stacks find each other. |
