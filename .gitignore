@@ -20,8 +20,11 @@ override.tf
 # Splunk's software, add-ons and licences are never committed: download them from Splunk.
 *.spl
 *.tgz
-*.lic
-*.License
+*.[Ll][Ii][Cc]
+*.[Ll][Ii][Cc][Ee][Nn][Ss][Ee]
+
+# What Windows leaves beside a file that came from the internet, when it is copied into WSL.
+*:Zone.Identifier
 
 # Defender's onboarding file joins a machine to a tenant
 mdatp_onboard.json
