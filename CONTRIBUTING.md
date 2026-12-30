@@ -10,11 +10,12 @@ Issues, fixes and suggestions for SIEMbiosis are welcome.
    [Azure naming convention](https://libredevops.org/docs/documents/azure-naming-convention/).
 3. Build from the published Libre DevOps modules, with a pessimistic version pin. If a module is
    missing or lacks what you need, open an issue instead of declaring the resource directly.
-4. Shape data in a data collection rule's KQL, not in Splunk and not in what carries the data.
+4. Shape data in a data collection rule's KQL, not in Splunk and not in the components that transport it.
 5. Commit each stack's `.terraform.lock.hcl` with any change to its providers.
-6. Keep to the [boundaries](docs/design.md#push-pull-and-sync): Splunk's side opens every connection,
-   it only reads what it pulls, and what it pushes to is closed to everyone else. A change that moves
-   one changes its [policy](policies/README.md) and that policy's tests with it.
+6. Keep to the [boundaries](docs/design.md#connection-model): every connection is outbound from
+   Splunk's network, Splunk only reads what it pulls, and what it pushes to accepts calls from Splunk
+   alone. A change that moves a boundary changes its [policy](policies/README.md) and that policy's
+   tests with it.
 7. Run `just ci`. It runs everything CI runs.
 
 ## Keep real data out

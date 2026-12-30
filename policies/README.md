@@ -1,75 +1,89 @@
 # Policies
 
-SIEMbiosis's boundaries, written as [Terraform policy](https://developer.hashicorp.com/terraform/policy).
-[Push, pull and sync](../docs/design.md#push-pull-and-sync) says what the boundaries are. These say what a
-plan must not do to them, whichever module or resource block the resource comes from.
+The policies in this folder define the boundaries between the two platforms as rules for a Terraform
+plan. They are written as [Terraform policy](https://developer.hashicorp.com/terraform/policy), and HCP
+Terraform or Terraform Enterprise evaluates them against a plan
+([Where the policies run](#where-the-policies-run)). The design's
+[connection model](../docs/design.md#connection-model) describes the boundaries. Each policy states
+what a plan must not do to one of them, regardless of the module or resource block that declares the
+resource.
 
-Every policy is advisory: a run that breaks one warns and goes on. They follow the Libre DevOps
+Every policy is advisory: a run that violates one produces a warning and continues. The policies follow
+the Libre DevOps
 [Terraform policy standards](https://libredevops.org/docs/documents/terraform-policy-standards).
 
-## A way out and no way in
+## No inbound access to Splunk's network
 
-[siembiosis_way_in.policy.hcl](siembiosis_way_in.policy.hcl). Splunk's side opens every connection, so
-the network Splunk is in takes no call from the internet.
+[siembiosis_way_in.policy.hcl](siembiosis_way_in.policy.hcl). Every connection is outbound from
+Splunk's network, so the network that contains Splunk accepts no inbound traffic from the internet.
 
-| Policy | It judges | It asks for |
+| Policy | Evaluates | Requires |
 | --- | --- | --- |
-| `siembiosis_nothing_in_from_the_internet` | Each `azurerm_network_security_rule` that lets traffic in | A source that is a network you know: not `*`, not `Internet`, and no range that ends in `/0`, on any port |
+| `siembiosis_nothing_in_from_the_internet` | Each `azurerm_network_security_rule` that allows inbound traffic | A source that is a known network: not `*`, not `Internet`, and no range that ends in `/0`, on any port |
 | `siembiosis_no_public_address` | Each `azurerm_network_interface` | No `public_ip_address_id` in any `ip_configuration` |
 
-## What Splunk pulls, it only reads
+## Read-only access to what Splunk pulls
 
 [siembiosis_pull.policy.hcl](siembiosis_pull.policy.hcl). Microsoft's own services write to the event
-hubs. Splunk reads them, reads incidents from Microsoft Graph, and is never sent what it wrote itself.
+hubs. Splunk reads the hubs and reads incidents from Microsoft Graph, and a table that Splunk wrote is
+never exported back to it.
 
-| Policy | It judges | It asks for |
+| Policy | Evaluates | Requires |
 | --- | --- | --- |
 | `siembiosis_hubs_are_only_read` | Each `azurerm_role_assignment` | Neither `Azure Event Hubs Data Owner` nor `Azure Event Hubs Data Sender`, by name or by id |
 | `siembiosis_hubs_are_read_at_the_hub` | Each assignment of `Azure Event Hubs Data Receiver` | A `scope` that is an event hub or its namespace, and nothing wider |
 | `siembiosis_microsoft_is_read_and_not_changed` | Each `azuread_app_role_assignment` | Neither `SecurityIncident.ReadWrite.All` nor `SecurityAlert.ReadWrite.All` |
-| `siembiosis_no_table_splunk_wrote_is_sent_back` | Each `azurerm_log_analytics_data_export_rule` | No table in `table_names` that begins with `Splunk`, which is the first rule against [loops](../docs/design.md#no-loops) |
+| `siembiosis_no_table_splunk_wrote_is_sent_back` | Each `azurerm_log_analytics_data_export_rule` | No table in `table_names` that begins with `Splunk`, which is the first rule against [loops](../docs/design.md#loop-prevention) |
 
-## What Splunk pushes to is closed to everyone else
+## Restricted access to what Splunk pushes to
 
-[siembiosis_push.policy.hcl](siembiosis_push.policy.hcl). The Logic App takes calls from Splunk alone, and
-what writes to Microsoft Sentinel may write to one rule and no more.
+[siembiosis_push.policy.hcl](siembiosis_push.policy.hcl). A Logic App accepts calls from Splunk only,
+an identity that writes to Microsoft Sentinel may write to one data collection rule and nothing else,
+and the role that changes incidents may change incidents and nothing else.
 
-| Policy | It judges | It asks for |
+| Policy | Evaluates | Requires |
 | --- | --- | --- |
-| `siembiosis_alert_callers_are_listed` | Each `Microsoft.Logic/workflows` written with `azapi_resource` that something calls | `accessControl.triggers.allowedCallerIpAddresses`, set |
+| `siembiosis_alert_callers_are_listed` | Each `Microsoft.Logic/workflows` declared with `azapi_resource` that has a request trigger | `accessControl.triggers.allowedCallerIpAddresses`, set |
 | `siembiosis_alert_callers_are_not_everyone` | The same | No `addressRange` there that ends in `/0` |
 | `siembiosis_writers_write_to_one_rule` | Each assignment of `Monitoring Metrics Publisher` | A `scope` that is one data collection rule, and nothing wider |
-| `siembiosis_incident_role_changes_incidents_alone` | Each `azurerm_role_definition` that names Microsoft Sentinel | `Microsoft.SecurityInsights/incidents/read` and `.../write` in `actions`, nothing else there, and no `data_actions` |
+| `siembiosis_incident_role_changes_incidents_alone` | Each `azurerm_role_definition` with a Microsoft Sentinel action | `Microsoft.SecurityInsights/incidents/read` and `.../write` in `actions`, nothing else there, and no `data_actions` |
 
-## Where they run
+## Where the policies run
 
-`just policy` checks the policies themselves, and so does CI: their format, the Libre DevOps rules, the
-attributes they read against each provider's schema at both ends of its range, their
-[tests](../tests/policies), and proof that a test fails when any one condition or filter is taken away.
-It needs [tfpolicy](https://developer.hashicorp.com/terraform/policy/install) and signs in to nothing.
+`just policy` validates the policies themselves, and CI runs the same check. It covers their format,
+the Libre DevOps rules, the attributes they read against each provider's schema at both ends of its
+version range, their [tests](../tests/policies), and a check that a test fails when any single
+condition or filter is removed. It requires
+[tfpolicy](https://developer.hashicorp.com/terraform/policy/install) and authenticates to nothing.
 
-Neither judges a plan. That takes HCP Terraform or Terraform Enterprise, with this folder in a policy
-set on the workspaces the stacks run in. Point the set at a repository of your own, since a set follows
-a branch. Without one, the same boundaries are still held three other ways: by each stack's variable
-validation, by its `terraform test`, and by the stacks being the only thing that builds the estate.
+Neither evaluates a plan. That requires HCP Terraform or Terraform Enterprise, with this folder in a
+policy set on the workspaces the stacks run in. Point the policy set at a repository of your own,
+because a set follows a branch. Without a policy set, the same boundaries are still held in three other
+ways: by each stack's variable validation, by its `terraform test`, and because the stacks are the only
+thing that deploys the estate.
 
-The Libre DevOps modules the stacks are built from carry policies of their own, for their own secure
-defaults, in each module's `policies` folder. They can sit in one folder with these: every name here
-begins with `siembiosis_`, and no file here declares an input or a file-level local.
+The Libre DevOps modules that the stacks are built from carry policies of their own, for their own
+secure defaults, in each module's `policies` folder. Those policies can share a folder with these:
+every name here begins with `siembiosis_`, and no file here declares an input or a file-level local.
 
-## What they cannot see
+## Limitations
 
-- A rule written inside an `azurerm_network_security_group`, which is why the stacks write none there.
-- Anything Terraform does not make: the Bastion [06-splunk-addons](../stacks/06-splunk-addons/README.md)
-  opens for the length of an apply, Defender's streaming setting, and what the Splunk team sets in Splunk.
-- An id that is not known until the apply, such as a hub or a rule made in the same plan. HCP Terraform
-  judges those after the apply.
+The policies do not evaluate:
 
-## Changing one
+- A rule declared inline in an `azurerm_network_security_group`, which is why the stacks declare none
+  there.
+- Anything Terraform does not create: the Bastion that
+  [06-splunk-addons](../stacks/06-splunk-addons/README.md) opens for the duration of an apply, Defender's
+  streaming setting, and what the Splunk team configures in Splunk.
+- An id that is not known until the apply, such as that of a hub or a rule created in the same plan.
+  HCP Terraform evaluates those after the apply.
 
-A policy changes in the pull request that moves its boundary. When sync is built, a Splunk that leads
-has to change Microsoft's incidents, and `siembiosis_microsoft_is_read_and_not_changed` changes with it.
-Raise a level from `advisory` in a pull request of its own, with the policy named in its title.
+## Changing a policy
 
-Each test file has what the stacks build, something the policy must leave alone, and one resource for
-each fault with nothing else wrong. Run `just policy` before you push.
+A policy changes in the same pull request that moves its boundary. For example, a change that gave
+Splunk's app registration write access to Microsoft's incidents would change
+`siembiosis_microsoft_is_read_and_not_changed` with it. Raise an enforcement level from `advisory` in a
+separate pull request, with the policy named in its title.
+
+Each test file contains the resources the stacks deploy, a resource the policy must not flag, and one
+resource for each violation with nothing else wrong. Run `just policy` before you push.

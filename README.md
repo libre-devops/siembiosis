@@ -9,8 +9,8 @@
 
 # SIEMbiosis
 
-Microsoft Sentinel, Microsoft Defender XDR and Splunk, sharing security data both ways. Small
-Terraform stacks, built from the Libre DevOps modules.
+A reference integration between Microsoft Sentinel, Microsoft Defender XDR and Splunk, built as small
+Terraform stacks from the Libre DevOps modules. Clone it, point it at a subscription and apply it.
 
 [![CI](https://github.com/libre-devops/siembiosis/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/siembiosis/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/libre-devops/siembiosis/actions/workflows/codeql.yml/badge.svg)](https://github.com/libre-devops/siembiosis/actions/workflows/codeql.yml)
@@ -21,181 +21,299 @@ Terraform stacks, built from the Libre DevOps modules.
 
 ---
 
-SIEMbiosis is for teams that run Sentinel and Splunk side by side. Incidents and raw events go from Microsoft to
-Splunk, and alerts and raw events go from Splunk to Sentinel. Each route signs in with a managed
-identity where the products allow one.
+SIEMbiosis is for organisations that run Microsoft Sentinel and Splunk side by side. Terraform deploys
+the Azure resources that carry incidents and raw events from Microsoft to Splunk, and alerts and raw
+events from Splunk to Microsoft Sentinel, and keeps the state of each incident synchronised between the
+two. Splunk uses its own supported add-ons, every connection is outbound from Splunk's network, and each
+route authenticates with a managed identity where the products support one. Each stack is small enough
+to read and is composed from the published Libre DevOps modules.
 
-## Routes
+---
 
-![Five routes. Three go from Microsoft to Splunk: incidents through Microsoft Graph, raw Defender events through an Event Hub, and Sentinel tables through a data export rule and Event Hubs. Two go from Splunk to Sentinel: alerts through a webhook and a Logic App, and events through files that a sender on the Splunk server reads.](docs/diagrams/export/siembiosis-Routes.svg)
+## Quick start
 
-| What moves | How it gets there |
-| --- | --- |
-| Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph |
-| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it |
-| Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it |
-| Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident |
-| Splunk events, to Sentinel | Splunk writes them to a folder, and Azure Monitor Agent or Vector sends them on to `SplunkEvents_CL` |
+Try it in a non-production subscription first. You need:
 
-Microsoft Sentinel on its own is enough for four of the five: it needs no Microsoft 365 E5 licence, and
-Microsoft Graph hands over its incidents once the workspace is connected to the Defender portal. Raw
-Defender events are the one route that needs a Defender product.
+- An Azure subscription where you are Owner, because the later stacks create role assignments.
+- A storage account for Terraform state, with a blob container, on which you have Storage Blob Data
+  Contributor.
+- Terraform 1.17.3, [just](https://just.systems), the Azure CLI, PowerShell 7 and Python 3. `just tools`
+  reports anything missing.
+- For the optional test server, Splunk's two add-ons from Splunkbase and a Splunk licence, placed at the
+  top of the repository, where git ignores them. [02-splunk](stacks/02-splunk/README.md#prerequisites)
+  lists the files.
 
-Splunk's side opens every connection. It pulls the first three routes and pushes the last two, and
-nothing at Microsoft calls into Splunk. Either direction can be taken alone:
-
-| `direction` | What moves | Stacks |
-| --- | --- | --- |
-| `pull` | Microsoft's incidents and events, into Splunk | 01, 03, 05, and 02 and 06 for a test server |
-| `push` | Splunk's alerts and events, into Sentinel | 01, 04, 05, and 02 for a test server |
-| `both`, the default | Both. Each SIEM sees what the other found, and neither changes what the other holds unless `sync_back` says so | All of them |
-
-Splunk also follows what Microsoft Sentinel says of each incident. An app in Splunk keeps the status,
-closing reason, severity and owner of every Sentinel incident in a lookup, `siembiosis_incidents`, so a
-close or a new owner in Sentinel shows in Splunk a few minutes later. Sentinel leads and Splunk follows.
-
-Both ways is an option, and never the default. With `./ldo-siem set sync_back true`, a change somebody
-asks for in Splunk is made in Sentinel by a second Logic App, unless Sentinel has changed the incident
-since Splunk last heard: then Sentinel's own change stands. [Sync](docs/design.md#sync) says how each
-way works.
-
-[docs/design.md](docs/design.md) covers each route: what signs in with what, what the Splunk team is
-asked to do, and what changes in a private network.
-
-## Stacks
-
-| Stack | What it holds |
-| --- | --- |
-| [01-platform](stacks/01-platform/README.md) | The Sentinel workspace, the tables Splunk's alerts and events land in, and the endpoint they go through |
-| [02-splunk](stacks/02-splunk/README.md) | A Splunk server to test against. Leave it out if you have Splunk |
-| [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk |
-| [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel |
-| [05-observability](stacks/05-observability/README.md) | Alerts that email you when a route goes quiet, or Splunk's certificate is about to expire |
-| [06-splunk-addons](stacks/06-splunk-addons/README.md) | The add-ons on the test server, set up through a Bastion that is there only while it runs. Leave it out if you have Splunk |
-
-![Six stacks in the order an apply takes them: 01-platform, 02-splunk, 03-to-splunk, 04-to-sentinel, 05-observability and 06-splunk-addons. The direction setting takes some of them: pull leaves out 04-to-sentinel, push leaves out 03-to-splunk and 06-splunk-addons, and both takes every stack. Incident synchronisation runs from Sentinel to Splunk, and from Splunk to Sentinel as an option.](docs/diagrams/export/siembiosis-Stacks.svg)
-
-A stack finds what another one built by its name, so no id or address is copied from one to the next. Keep
-`short`, `loc` and the workspace the same in each.
-
-## Check it
+Then run:
 
 ```sh
+# 1. Clone the repository and run every check CI runs. This signs in to nothing and creates nothing
 git clone https://github.com/libre-devops/siembiosis.git
 cd siembiosis
-just tools   # what is missing from your machine
-just ci      # everything CI runs
-```
+just tools && just ci
 
-`just ci` signs in to nothing and creates nothing. [just](https://just.systems) runs the checks, and
-`just` on its own lists them.
-
-Among them, `just policy` checks the [Terraform policies](policies/README.md) that hold the boundaries
-between the two SIEMs: nothing calls into Splunk, Splunk only reads what it pulls, and what it pushes
-to takes calls from Splunk alone. Each has tests, and CI proves that a test fails without it.
-
-## Deploy it
-
-You need an Azure subscription where you are Owner, since the later stacks assign roles, and a storage
-account with a container for Terraform's state, on which you have Storage Blob Data Contributor.
-
-`ldo-siem`, at the top of the repository, is the one command for the estate. It needs Python 3 and the
-Azure CLI, and nothing is installed for it.
-
-```sh
-just update-ldo-pwsh   # the PowerShell module plan, apply and destroy run
+# 2. Sign in and set the state location
+just update-ldo-pwsh   # the PowerShell module that plan, apply and destroy use
 az login
 export TFSTATE_RESOURCE_GROUP=<resource group> TFSTATE_STORAGE_ACCOUNT=<account> TFSTATE_BLOB_CONTAINER=<container>
-./ldo-siem set workspace_daily_quota_gb 1   # a daily cap in GB, for a test estate
 
-./ldo-siem plan platform
-./ldo-siem apply platform
+# 3. Settings for the environment, kept in dev.tfvars.json, which git ignores
+./ldo-siem set workspace_daily_quota_gb 1   # daily ingestion cap for the workspace, in GB
+./ldo-siem set test_server_enabled true     # optional: a Splunk server to test against
+./ldo-siem set accept_splunk_terms true     # with the test server: you accept Splunk's General Terms
+
+# 4. Deploy every stack in order
+./ldo-siem apply all
+
+# 5. Test it, with the test server: an event and an alert leave Splunk, Microsoft Sentinel raises an
+#    incident, and the incident is found in Splunk
+./ldo-siem prove all
+
+# 6. Remove it when you are done
 ./ldo-siem destroy all
 ```
 
-It works in the `dev` workspace. To use another, say so: `./ldo-siem --workspace tst apply platform`,
-or set `TF_WORKSPACE`.
+Commands run in the `dev` workspace by default. To use another, name it, as in
+`./ldo-siem --workspace tst apply all`, or set `TF_WORKSPACE`.
 
-Let one plan, apply or destroy finish before the next starts on the same machine, `certificate rotate`
-and `retire` included, since both apply. Each opens the state account to the machine's address while it
-runs and shuts it when it ends, so the first of two to finish would shut the second out.
+With the test server, the one apply builds the server, uploads Splunk's files, registers the certificate
+the server generated with Microsoft Entra ID, installs Azure Monitor Agent and configures Splunk's
+add-ons, with no manual step in between. Allow about 45 minutes for the first apply. Without the test
+server, the Splunk team completes the Splunk side: the steps are in
+[03-to-splunk](stacks/03-to-splunk/README.md) and [04-to-sentinel](stacks/04-to-sentinel/README.md).
 
-`./ldo-siem apply all` takes every stack in order, and leaves out the Splunk server to test against
-unless you ask for one. To have it, put Splunk's add-ons and your licence beside the stacks, where git
-ignores them, and say so:
+## How it works
+
+Five routes carry security data between the two platforms, three to Splunk and two to Microsoft
+Sentinel.
+
+![Five routes. Three go from Microsoft to Splunk: incidents through Microsoft Graph, raw Defender events through an Event Hub, and Sentinel tables through a data export rule and Event Hubs. Two go from Splunk to Sentinel: alerts through a webhook and a Logic App, and events through files that an agent on the Splunk server reads.](docs/diagrams/export/siembiosis-Routes.svg)
+
+| | Route | How it works |
+| --- | --- | --- |
+| 1 | Defender and Sentinel incidents, to Splunk | The Splunk Add-on for Microsoft Security polls Microsoft Graph. Microsoft Sentinel's incidents are included once the workspace is connected to the Defender portal |
+| 2 | Raw Defender events, to Splunk | Defender XDR streams its advanced hunting tables to an Event Hub, and the same add-on reads it |
+| 3 | Sentinel tables, to Splunk | A data export rule sends the tables you list to an Event Hub, and the Splunk Add-on for Microsoft Cloud Services reads it |
+| 4 | Splunk alerts, to Sentinel | Splunk's webhook alert action calls a Logic App, which writes a row to `SplunkAlerts_CL`, and an analytics rule raises the incident |
+| 5 | Splunk events, to Sentinel | Splunk writes the events you select to a folder, and Azure Monitor Agent or Vector sends them to `SplunkEvents_CL` |
+
+Microsoft Sentinel alone is sufficient for four of the five routes. It needs no Microsoft 365 E5
+licence, and Microsoft Graph returns its incidents once the workspace is connected to the Defender
+portal. Raw Defender events are the one route that requires a Defender product.
+
+| Document | Covers |
+| --- | --- |
+| [docs/design.md](docs/design.md) | The full design: each route, the connection model, incident synchronisation, authentication, private networking, loop prevention, monitoring and validation |
+| [01-platform](stacks/01-platform/README.md) | The Sentinel workspace, the custom tables and the data collection endpoint |
+| [03-to-splunk](stacks/03-to-splunk/README.md) | The routes to Splunk, the steps for the Splunk team, and the Splunk app that holds each incident's state |
+| [04-to-sentinel](stacks/04-to-sentinel/README.md) | The routes to Microsoft Sentinel, the steps for the Splunk team, and two-way synchronisation |
+| [05-observability](stacks/05-observability/README.md) | The alerts on each route, and what each one detects |
+| [02-splunk](stacks/02-splunk/README.md) and [06-splunk-addons](stacks/06-splunk-addons/README.md) | The optional test server, and how its add-ons are configured without a manual step |
+| [policies](policies/README.md) | The Terraform policies that define the boundaries between the two platforms |
+
+## Deployment modes
+
+Either direction can be deployed without the other. The `direction` setting selects the routes an
+estate deploys, from Splunk's point of view, and `./ldo-siem stacks` lists the stacks it excludes.
+
+| `direction` | What it carries | Stacks |
+| --- | --- | --- |
+| `pull` | Microsoft's incidents and events, to Splunk | 01, 03, 05, and 02 and 06 for a test server |
+| `push` | Splunk's alerts and events, to Microsoft Sentinel | 01, 04, 05, and 02 for a test server |
+| `both`, the default | Both. Each platform sees what the other detected, and neither changes what the other holds unless `sync_back` is enabled | All of them |
 
 ```sh
-./ldo-siem set test_server_enabled true
-./ldo-siem set accept_splunk_terms true   # you accept Splunk's General Terms
-./ldo-siem apply all
-```
-
-That one apply builds the server, uploads the files, hands the certificate the server made to Microsoft,
-puts Azure Monitor Agent on the server and sets up Splunk's add-ons, with nothing to do in between.
-[02-splunk](stacks/02-splunk/README.md#use-it) says what each of those is, and how to do one by hand.
-
-Then one command says whether it works. It sends an event and an alert from the server, waits for the
-incident Microsoft Sentinel raises, and looks for that incident in Splunk:
-
-```sh
-./ldo-siem prove all
-```
-
-To take one direction alone, say so before the first apply. `./ldo-siem stacks` then shows what is left
-out, and plan and apply leave it out too:
-
-```sh
-./ldo-siem set direction pull   # Microsoft to Splunk alone
-./ldo-siem set direction push   # Splunk to Sentinel alone
+./ldo-siem set direction pull   # Microsoft to Splunk only
+./ldo-siem set direction push   # Splunk to Sentinel only
 ./ldo-siem unset direction      # both
 ```
 
-A change of direction removes nothing. Destroy the stack you no longer want by name, such as
-`./ldo-siem destroy to-sentinel`.
+Set the direction before the first apply. A later change of direction removes nothing: destroy the
+stack you no longer need by name, as in `./ldo-siem destroy to-sentinel`.
 
-`./ldo-siem set` keeps a setting in `dev.tfvars.json`, which git ignores, and every later plan and apply
-runs with what is kept there. Keep each setting that way. Terraform takes away whatever an apply does
-not give it, so a setting that lived in one shell is undone by the next apply from another: the tables
-stop being sent, or Splunk loses its certificate. `./ldo-siem settings` lists what is kept, and
-`./ldo-siem unset` drops one. A pipeline can give `TF_VAR_<name>` in its environment instead, which wins.
+## Incident synchronisation
 
-**From GitHub.** [Deploy](.github/workflows/deploy.yml) is the same apply as a button: Actions, Deploy,
-Run workflow. It plans the stacks the `direction` takes, checks them as a workstation would, and applies
-when you tick the box. It runs when someone starts it and at no other time. Keep the environment's
-settings for it as a repository variable, `SIEMBIOSIS_SETTINGS_DEV` for `dev`, holding what
-`dev.tfvars.json` holds. It shares Terraform's state with a workstation, and leaves the test server to
-one, since Splunk's files are in no repository. Each stack carries two tags that say where it was
-deployed from, so an apply from the other place changes those and nothing else.
+Microsoft Sentinel is the leader and Splunk is the follower. A Splunk app, `siembiosis_incidents`, holds
+the status, classification, severity and owner of every Sentinel incident in a lookup of the same name,
+so an incident that is closed or reassigned in Sentinel shows the same state in Splunk a few minutes
+later. Comments are not synchronised.
 
-## Look after it
+Two-way synchronisation is optional and off by default. With `./ldo-siem set sync_back true`, a change
+that an analyst requests in Splunk is applied in Microsoft Sentinel by a second Logic App. If the
+incident has changed in Sentinel since Splunk last received its state, the request is cancelled and
+Sentinel's change stands. Splunk's own credentials stay read-only: the Logic App authenticates with its
+managed identity, which holds a custom role limited to reading and writing incidents in the one
+workspace.
 
-Once the stacks are applied, the same command does what comes up afterwards. Each stack's README says
-when you need one, and `./ldo-siem <command> --help` what it takes.
+![Incident synchronisation in seven steps. Microsoft Sentinel writes a row to the SecurityIncident table on every change to an incident. The data export rule sends the row to an Event Hub, and the Splunk Add-on for Microsoft Cloud Services reads it. A scheduled search in Splunk keeps each incident's latest state in a lookup. With sync_back, which is optional and off by default, an analyst requests a change in Splunk, a scheduled search posts each change that is due to a second Logic App, and the Logic App applies it only while Sentinel still holds the state Splunk saw. A failed run raises an incident in Sentinel.](docs/diagrams/export/siembiosis-Sync.svg)
+
+[Incident synchronisation](docs/design.md#incident-synchronisation) in the design describes both
+directions, how conflicts are resolved, and what is out of scope.
+
+## Network boundary
+
+Every connection between the two platforms is outbound from Splunk's network, over TLS. Splunk pulls
+the first three routes and pushes the last two, and nothing in Microsoft's cloud connects to Splunk, so
+Splunk's network needs outbound access only.
+
+![Five connections, each opened from Splunk's network. Splunk's add-ons pull incidents from Microsoft Graph, raw Defender events from an Event Hub and Sentinel tables from Event Hubs. Splunk's webhook pushes alerts to a Logic App, and the agent on its server pushes events to a data collection endpoint. Inside Microsoft's cloud, Defender and the data export rule write to the hubs, and the Logic App and the endpoint write to Sentinel's tables. There is no inbound connection to Splunk's network.](docs/diagrams/export/siembiosis-Connections.svg)
+
+- Splunk's add-ons authenticate as one app registration, with a certificate. The app registration holds
+  `SecurityIncident.Read.All` and `Azure Event Hubs Data Receiver`, and cannot change an incident.
+- The Event Hubs accept Microsoft Entra ID authentication only: shared access keys are disabled by
+  default. A private endpoint for Splunk is optional.
+- Each Logic App's address is signed, and its callers are restricted to the addresses you list. It
+  writes to Microsoft Sentinel with its own managed identity.
+- [Terraform policies](policies/README.md) state each boundary as a rule: nothing connects to Splunk's
+  network, Splunk can only read what it pulls, and what it pushes to accepts calls from Splunk alone.
+  HCP Terraform or Terraform Enterprise evaluates them against a plan, and each stack's variable
+  validation and tests hold the same boundaries without it.
+
+[Connection model](docs/design.md#connection-model) lists each connection with its port and its
+authentication, and [Private networking](docs/design.md#private-networking) describes the changes for a
+network with no public endpoints.
+
+## Stacks
+
+| Stack | What it deploys |
+| --- | --- |
+| [01-platform](stacks/01-platform/README.md) | The Microsoft Sentinel workspace, the custom tables that Splunk's alerts and events are stored in, and the data collection endpoint they are sent through |
+| [02-splunk](stacks/02-splunk/README.md) | A Splunk server to test against. Omit it when you have your own Splunk |
+| [03-to-splunk](stacks/03-to-splunk/README.md) | The app registration Splunk authenticates as, the Event Hubs, and the data export rule: incidents, Defender events and Sentinel tables, to Splunk |
+| [04-to-sentinel](stacks/04-to-sentinel/README.md) | The Logic Apps, the analytics rules and the data collection rule: Splunk's alerts and events, to Microsoft Sentinel |
+| [05-observability](stacks/05-observability/README.md) | Azure Monitor alerts that email you when a route stops carrying data, or Splunk's certificate is about to expire |
+| [06-splunk-addons](stacks/06-splunk-addons/README.md) | The add-ons on the test server, configured through a Bastion that exists only while the apply runs. Omit it when you have your own Splunk |
+
+Each stack is a Terraform root configuration with its own state. The stacks are applied in numerical
+order, and the environment is the Terraform workspace. A stack looks up another stack's resources by
+name, so no id or address is copied from one to the next: keep `short`, `loc` and the workspace the same
+in each. Every resource name follows the
+[Libre DevOps naming convention](https://libredevops.org/docs/documents/azure-naming-convention/).
+
+![Six stacks in deployment order: 01-platform, 02-splunk, 03-to-splunk, 04-to-sentinel, 05-observability and 06-splunk-addons. The direction setting selects among them: pull excludes 04-to-sentinel, push excludes 03-to-splunk and 06-splunk-addons, and both deploys every stack. Incident synchronisation runs from Sentinel to Splunk, and from Splunk to Sentinel as an option.](docs/diagrams/export/siembiosis-Stacks.svg)
+
+## The ldo-siem command
+
+`ldo-siem`, at the top of the repository, deploys and operates an estate. It needs Python 3 and the
+Azure CLI, and installs nothing. It locates each resource by name, as the stacks do, so it never reads
+Terraform's state. Each stack's README describes when a command is needed, and
+`./ldo-siem <command> --help` lists its options.
 
 | Command | What it does |
 | --- | --- |
-| `./ldo-siem status` | Says whether each route still carries data, and what was found. It ends with 1 when something needs a look, so a schedule can run it |
-| `./ldo-siem prove alerts`, `prove events` | Sends something marked through a route from Splunk, and waits for it in Sentinel |
-| `./ldo-siem prove all` | With the test server: sends an event and an alert, waits for the incident, and finds it back in Splunk, brought by both add-ons. It ends with 1 unless every route carried the mark |
-| `./ldo-siem prove sync` | With the test server: raises an incident in Sentinel, closes it there, and finds each state in Splunk's lookup. With `sync_back` it then asks Splunk for a change and finds it in Sentinel, and shows that Sentinel's own change stands where the two meet |
-| `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
-| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all that the `direction` takes in order, with the settings kept. With the test server in use, `apply all` also uploads Splunk's files, keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
-| `./ldo-siem pipeline` | Prints the settings and the stacks for a run in GitHub Actions, as the Deploy workflow takes them |
-| `./ldo-siem server upload` | Takes Splunk's add-ons and licence to the test server, and restarts Splunk when one changed |
-| `./ldo-siem certificate rotate`, `retire`, `list` | Changes the certificate Splunk signs in with, with no gap |
-| `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or makes a new one and puts the old one out of use. `--for incidents` is the address `sync_back` builds |
-| `./ldo-siem stream show`, `set`, `remove` | Turns Defender's stream of raw events on or off |
-| `./ldo-siem hub read` | Reads an event hub the way Splunk would, and says what is in it |
+| `./ldo-siem set`, `unset`, `settings` | Stores a setting for the environment, removes one, or lists them |
+| `./ldo-siem stacks` | Lists the stacks in deployment order, and the ones the `direction` excludes |
+| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or over every stack the `direction` includes in order, with the stored settings. With the test server, `apply all` also uploads Splunk's files, registers the server's certificate, and finishes by configuring Splunk's add-ons |
+| `./ldo-siem status` | Reports whether each route is still carrying data, with the evidence. It exits with 1 when a route needs attention, so it can run on a schedule |
+| `./ldo-siem prove alerts`, `prove events` | Sends a marked alert or event from Splunk through its route, and waits for it in Microsoft Sentinel |
+| `./ldo-siem prove all` | With the test server: sends an event and an alert, waits for the incident, and finds the incident in Splunk, delivered by both add-ons. It exits with 1 unless every route carried the mark |
+| `./ldo-siem prove sync` | With the test server: raises an incident in Sentinel, closes it there, and finds each state in Splunk's lookup. With `sync_back`, it then requests a change in Splunk and finds it in Sentinel, and confirms that Sentinel's change stands when the two conflict |
+| `./ldo-siem certificate rotate`, `retire`, `list` | Replaces the certificate Splunk authenticates with, without an interruption |
+| `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or issues a new one and invalidates the old one. `--for incidents` selects the address that `sync_back` deploys |
+| `./ldo-siem stream show`, `set`, `remove` | Enables or disables Defender's stream of raw events |
+| `./ldo-siem hub read` | Reads an Event Hub as Splunk would, and reports what it holds |
+| `./ldo-siem server upload` | Uploads Splunk's add-ons and licence to the test server, and restarts Splunk when one has changed |
+| `./ldo-siem pipeline` | Prints the settings and the stacks for a run in GitHub Actions, as the Deploy workflow reads them |
 
-[05-observability](stacks/05-observability/README.md) watches the same things all the time, and emails
-you. `status` asks on demand, and needs no stack of its own.
+[05-observability](stacks/05-observability/README.md) monitors the same signals continuously and emails
+you. `status` checks them on demand and needs no stack of its own.
 
-## About
+## Deploying locally
 
-The checks and the way the stacks are laid out come from the
-[Azure SOC Accelerator](https://github.com/libre-devops/azure-soc-accelerator), which turns Sentinel
-incidents into tickets. [CONTRIBUTING.md](CONTRIBUTING.md) says how to propose a change, and
-[SECURITY.md](SECURITY.md) how to report a vulnerability.
+`./ldo-siem set` stores a setting in `<workspace>.tfvars.json`, which git ignores, and every later plan
+and apply uses what is stored there. Store every setting this way. Terraform removes whatever an apply
+does not supply, so a setting that existed only in one shell is reverted by the next apply from
+another: the tables stop being exported, or Splunk loses its certificate. A pipeline can supply
+`TF_VAR_<name>` in its environment instead, which takes precedence.
+
+Run one plan, apply or destroy at a time on a machine, including `certificate rotate` and `retire`,
+which both apply. Each run opens the state account's firewall to the machine's address and closes it
+when the run ends, so the first of two concurrent runs to finish would lock the second out.
+
+`./ldo-siem apply all` deploys every stack in order and excludes the test server unless
+`test_server_enabled` is set. A single stack is applied by name, as in `./ldo-siem apply platform`, and
+`./ldo-siem plan` shows the changes first.
+
+## Deploying from GitHub
+
+The [Deploy](.github/workflows/deploy.yml) workflow runs the same apply from GitHub: Actions, Deploy,
+Run workflow. It plans the stacks the `direction` includes, runs the same checks as a workstation, and
+applies when you tick the box. It runs only when someone starts it.
+
+- It signs in to Azure with OpenID Connect, as the pipeline's identity, and stores no secret. It needs
+  the variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` for that identity, and
+  the secrets `TFSTATE_RESOURCE_GROUP`, `TFSTATE_STORAGE_ACCOUNT` and `TFSTATE_BLOB_CONTAINER` for the
+  state.
+- The environment's settings are a repository variable, `SIEMBIOSIS_SETTINGS_DEV` for `dev`, holding
+  what `dev.tfvars.json` holds. Store no secret in it, because a variable is not hidden.
+- It shares Terraform's state with a workstation. Each stack carries two tags that record where it was
+  deployed from, so an apply from the other place changes those tags and nothing else.
+- It never deploys the test server. Splunk's files are in no repository, so the test server is built
+  from a workstation.
+
+## Checks
+
+`just ci` runs everything CI checks. It signs in to nothing and creates nothing, and `just` on its own
+lists the recipes.
+
+| Check | What it catches | Run it with |
+| --- | --- | --- |
+| Format and validate | A Terraform file that is not in canonical format, or a stack that does not initialise without its backend or is not valid | `just check` |
+| tflint | Terraform's recommended rules and the azurerm ruleset, over each stack | `just lint` |
+| trivy | A HIGH or CRITICAL misconfiguration | `just scan` |
+| Tests | A stack that no longer plans the right resources, or accepts a setting it should reject, with every provider mocked | `just test` |
+| Terraform policies | A fault in the policies that define the boundaries between the two platforms: their format, the attributes they read, and their tests. The check also confirms that a test fails when any one condition is removed | `just policy` |
+| Command tests | A fault in `ldo-siem`, with Azure mocked | `just test-cli` |
+| Script tests | A fault in the scripts, or in the configuration of the Splunk apps | `just test-scripts` |
+| Vector | A fault in the Vector configuration that a Splunk server without Azure Arc runs | `just vector` |
+| Shell and PowerShell | A shellcheck finding, or a PSScriptAnalyzer error or warning | `just shell`, `just pwsh-analyze` |
+| Links | A relative Markdown link to a file or a heading that does not exist | `just links` |
+| House style | An en dash or an em dash in any file | `just dashes` |
+| Secrets | A key, token or password in the working tree, or in any commit | `just secrets` |
+| CodeQL, dependency review and OpenSSF Scorecard | Security findings in the workflows and scripts, a pull request that adds a dependency with a known advisory, and repository hygiene | GitHub |
+
+## Diagrams
+
+The diagrams are draw.io pages in [docs/diagrams/siembiosis.drawio](docs/diagrams/siembiosis.drawio).
+Edit the file in draw.io, then run `just diagrams` to export each page to `docs/diagrams/export` as an
+SVG with the diagram embedded. GitHub renders the SVG, and draw.io can still open it.
+
+| Page | What it shows |
+| --- | --- |
+| [Routes](docs/diagrams/export/siembiosis-Routes.svg) | The five routes, and the resources each one passes through |
+| [Connections](docs/diagrams/export/siembiosis-Connections.svg) | Which side opens each connection, on which port, and that none is inbound to Splunk's network |
+| [Sync](docs/diagrams/export/siembiosis-Sync.svg) | Incident synchronisation from Sentinel to Splunk, and the optional return path |
+| [Stacks](docs/diagrams/export/siembiosis-Stacks.svg) | The stacks in deployment order, and the stacks each `direction` deploys |
+| [Test server](docs/diagrams/export/siembiosis-Test-server.svg) | How one apply builds the test server and configures its add-ons |
+
+## Repository layout
+
+```text
+stacks/01-platform/        the Sentinel workspace, the custom tables and the data collection endpoint
+stacks/02-splunk/          an optional Splunk server to test against
+stacks/03-to-splunk/       the app registration, the Event Hubs and the data export rule, and the Splunk apps
+stacks/04-to-sentinel/     the Logic Apps, the analytics rules and the data collection rule for events
+stacks/05-observability/   the Azure Monitor alerts on each route
+stacks/06-splunk-addons/   Splunk's add-ons on the test server, configured through a temporary Bastion
+cli/ldo_siem/              the ldo-siem command
+policies/                  the Terraform policies that define the boundaries between the two platforms
+docs/                      the design, and the diagrams
+scripts/                   the deploy script, the link check and the Vector check
+tests/                     tests for the command, the scripts, the policies and the Vector configuration
+.github/workflows/         CI, CodeQL, dependency review, Scorecard and the manual deploy
+justfile                   the checks and the deploy, as just recipes
+ldo-siem                   the entry point of the command
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a vulnerability, see [SECURITY.md](SECURITY.md). The
+checks and the layout of the stacks follow the
+[Azure SOC Accelerator](https://github.com/libre-devops/azure-soc-accelerator), which turns Microsoft
+Sentinel incidents into tickets.
+
+## Licence
+
+[MIT](LICENSE).
 
 Splunk, Microsoft Sentinel and Microsoft Defender are trademarks of their owners. SIEMbiosis is
 affiliated with neither company and contains no Splunk software: download the add-ons from Splunkbase
