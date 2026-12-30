@@ -95,11 +95,14 @@ those fields out of the Splunk search's result.
 
 - Up to 30 alerts a minute stand alone. Past that, 29 do and the 30th lists them all: 40 results at once came
   as 29 alerts of one result and one of 40.
-- A new workspace is in the Defender portal from the start, and there
+- Where the workspace is connected to the Defender portal,
   [Defender decides](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender) which alerts make
   one incident. Three users failing to sign in to one host came as three alerts in one incident. Alerts
   from two searches about one host were joined as well, and the incident lost its name: it became
   "Suspicious activity incident".
+- A new workspace is not always connected. The first one built here was, and a second in the same tenant
+  was not. `ProviderName` in `SecurityIncident` says who made an incident: `Microsoft XDR` where the
+  workspace is connected, and `Azure Sentinel` where it is not.
 - While Azure is busy or out of reach, the Logic App tries to write an alert for about an hour and a half.
   When Azure refuses it, the run fails at once. Either way `Splunk alert not written` fires within about
   20 minutes, and resubmitting the run in its run history sends the alert again. If the Logic App had lost

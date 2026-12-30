@@ -42,10 +42,14 @@ EVENTS_FOLDER = "/var/siembiosis/events"
 # Either table may not be there yet, in a workspace that has never had an incident. Then the answer is
 # no rows, and not a refusal.
 INCIDENT = """union isfuzzy=true
-    (datatable (TimeGenerated: datetime, IncidentName: string, IncidentNumber: int, Severity: string, Title: string) []),
-    (SecurityIncident | project TimeGenerated, IncidentName, IncidentNumber, Severity, Title)
+    (datatable (TimeGenerated: datetime, IncidentName: string, IncidentNumber: int, Severity: string, Title: string, ProviderName: string) []),
+    (SecurityIncident | project TimeGenerated, IncidentName, IncidentNumber, Severity, Title, ProviderName)
 | where Title contains "{mark}"
-| summarize arg_max(TimeGenerated, IncidentNumber, Severity) by IncidentName"""
+| summarize arg_max(TimeGenerated, IncidentNumber, Severity, ProviderName) by IncidentName"""
+
+# Who made an incident says where it can be had. Defender makes the incidents of a workspace that is
+# connected to the Defender portal, and Microsoft Graph holds those. Sentinel makes the rest itself.
+BY_SENTINEL = "Azure Sentinel"
 
 RAISED = """union isfuzzy=true
     (datatable (TimeGenerated: datetime, AlertName: string) []),
@@ -217,10 +221,10 @@ def prove_events(chosen, names, logs):
     return 0
 
 
-def search_script(marked, index, seconds, hub):
-    """The script that asks Splunk for a mark until it has it from Microsoft Graph, and from the hub where that is wanted."""
+def search_script(marked, index, seconds, graph, hub):
+    """The script that asks Splunk for a mark until it has it from each place it is wanted from: Microsoft Graph, the hub, or both."""
     has = "printf '%s\\n' \"$found\" | grep -q '^{},'"
-    enough = " && ".join(has.format(sourcetype) for sourcetype in ((FROM_GRAPH, FROM_HUB) if hub else (FROM_GRAPH,)))
+    enough = " && ".join(has.format(sourcetype) for sourcetype, wanted in ((FROM_GRAPH, graph), (FROM_HUB, hub)) if wanted)
     return SEARCH.format(mark=marked, index=index, seconds=seconds, enough=enough)
 
 
@@ -236,18 +240,25 @@ def prove_all(chosen, names, logs):
         return 1
     tables = json.loads(estate.setting(chosen.workspace, "sentinel_tables") or "[]")
     hub = "SecurityIncident" in tables
-    print(f"Waiting up to {chosen.wait} minutes for the incident in Splunk.")
-    index = estate.setting(chosen.workspace, "splunk_index") or "main"
-    printed, complained = estate.on_server(names, search_script(marked, index, chosen.wait * 60, hub))
-    found = dict(line.split(",", 1) for line in printed.splitlines() if "," in line)
-    if FROM_GRAPH in found:
-        print(f"Splunk has it from Microsoft Graph, as {FROM_GRAPH}.")
-    else:
+    graph = BY_SENTINEL not in {row.get("ProviderName") for row in estate.query(logs, INCIDENT.format(mark=marked), "PT2H")}
+    found, complained = {}, ""
+    if graph or hub:
+        print(f"Waiting up to {chosen.wait} minutes for the incident in Splunk.")
+        index = estate.setting(chosen.workspace, "splunk_index") or "main"
+        printed, complained = estate.on_server(names, search_script(marked, index, chosen.wait * 60, graph, hub))
+        found = dict(line.split(",", 1) for line in printed.splitlines() if "," in line)
+    if not graph:
+        # Nothing to wait for: Graph will never hold it, however long Splunk is asked.
         print(
-            "Splunk does not have it from Microsoft Graph, which holds Microsoft Sentinel's incidents only where the workspace is connected to the Defender portal. "
-            f"{complained}".rstrip(),
+            "Microsoft Sentinel made the incident itself, so this workspace is not connected to the Defender portal, and Microsoft Graph does not hold its incidents. "
+            "Connect it in the Defender portal, under Settings, Microsoft Sentinel, Workspaces, for Splunk to have them from Graph.",
             file=sys.stderr,
         )
+        ended = 1
+    elif FROM_GRAPH in found:
+        print(f"Splunk has it from Microsoft Graph, as {FROM_GRAPH}.")
+    else:
+        print(f"Splunk does not have it from Microsoft Graph, where Defender put it. `ldo-siem status` says whether Splunk signs in there. {complained}".rstrip(), file=sys.stderr)
         ended = 1
     if not hub:
         print("SecurityIncident is not among sentinel_tables, so it is not looked for from Sentinel's hub.")
