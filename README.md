@@ -56,8 +56,11 @@ nothing at Microsoft calls into Splunk. Either direction can be taken alone:
 | `push` | Splunk's alerts and events, into Sentinel | 01, 04, 05, and 02 for a test server |
 | `both`, the default | Both. Each SIEM sees what the other found, and neither changes what the other holds | All of them |
 
-Keeping an incident's state in step between the two, from a SIEM that leads to one that follows, is
-designed and not built: see [Push, pull and sync](docs/design.md#push-pull-and-sync).
+Splunk also follows what Microsoft Sentinel says of each incident. An app in Splunk keeps the status,
+closing reason, severity and owner of every Sentinel incident in a lookup, `siembiosis_incidents`, so a
+close or a new owner in Sentinel shows in Splunk a few minutes later. Sentinel leads and Splunk follows.
+Splunk leading, and both ways at once, are designed and not built: see
+[Push, pull and sync](docs/design.md#sync).
 
 [docs/design.md](docs/design.md) covers each route: what signs in with what, what the Splunk team is
 asked to do, and what changes in a private network.
@@ -177,6 +180,7 @@ when you need one, and `./ldo-siem <command> --help` what it takes.
 | `./ldo-siem status` | Says whether each route still carries data, and what was found. It ends with 1 when something needs a look, so a schedule can run it |
 | `./ldo-siem prove alerts`, `prove events` | Sends something marked through a route from Splunk, and waits for it in Sentinel |
 | `./ldo-siem prove all` | With the test server: sends an event and an alert, waits for the incident, and finds it back in Splunk, brought by both add-ons. It ends with 1 unless every route carried the mark |
+| `./ldo-siem prove sync` | With the test server: raises an incident in Sentinel, closes it there, and finds each state in Splunk's lookup |
 | `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
 | `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all that the `direction` takes in order, with the settings kept. With the test server in use, `apply all` also uploads Splunk's files, keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
 | `./ldo-siem pipeline` | Prints the settings and the stacks for a run in GitHub Actions, as the Deploy workflow takes them |

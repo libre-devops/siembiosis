@@ -39,6 +39,11 @@ SPLUNK_FILES = (".spl", ".tgz", ".tar.gz", ".lic", ".license")
 DEFENDER_FILE = "mdatp_onboard.json"
 EVENTS_APP = ("04-to-sentinel", "splunk-server", "siembiosis_events")
 
+# The app that keeps each Sentinel incident's latest state in a lookup, and where it reads the rows
+# from when the add-on's input writes to an index other than main.
+INCIDENTS_APP = ("03-to-splunk", "splunk-server", "siembiosis_incidents")
+INCIDENTS_SOURCE = '[siembiosis_incidents_source]\ndefinition = index={index} sourcetype=mscs:azure:eventhub "SecurityIncident"\n'
+
 AGENT = "azure_monitor_agent_enabled"
 
 # Where Azure is asked which rules a machine is on, and the version of that question.
@@ -164,14 +169,47 @@ def plain(member):
     return member
 
 
-def packed(folder):
-    """A Splunk app's folder as the .tgz Splunk installs. The same folder always makes the same bytes."""
+def packed(folder, more=None):
+    """A Splunk app's folder as the .tgz Splunk installs. The same folder always makes the same bytes.
+
+    `more` is what one environment adds to the app: a file's place in the app, and what it holds.
+    """
     whole = io.BytesIO()
     with gzip.GzipFile(fileobj=whole, mode="wb", mtime=0) as zipped, tarfile.open(fileobj=zipped, mode="w", format=tarfile.PAX_FORMAT) as pack:
         for path in [folder, *sorted(folder.rglob("*"))]:
             if "__pycache__" not in path.parts:
                 pack.add(path, arcname=pathlib.PurePosixPath(folder.name, *path.relative_to(folder).parts).as_posix(), recursive=False, filter=plain)
+        made = set()
+        for place, content in sorted((more or {}).items()):
+            inside = pathlib.PurePosixPath(folder.name, place)
+            for above in reversed(inside.parents[:-2]):
+                if above not in made and not folder.joinpath(*above.parts[1:]).is_dir():
+                    made.add(above)
+                    here = tarfile.TarInfo(above.as_posix())
+                    here.type = tarfile.DIRTYPE
+                    pack.addfile(plain(here))
+            file = tarfile.TarInfo(inside.as_posix())
+            file.size = len(content)
+            pack.addfile(plain(file), io.BytesIO(content))
     return whole.getvalue()
+
+
+def apps(workspace):
+    """The apps of this repository an environment's Splunk takes, each with what the environment adds to it.
+
+    The events app sends Splunk's events out, so a pull leaves it out. The incidents app reads what
+    Microsoft sends in, so a push leaves it out.
+    """
+    way = terraform.direction(workspace)
+    index = estate.setting(workspace, "splunk_index") or "main"
+    return [
+        (estate.STACKS.joinpath(*place), more)
+        for place, taken, more in (
+            (EVENTS_APP, way != "pull", None),
+            (INCIDENTS_APP, way != "push", None if index == "main" else {"local/macros.conf": INCIDENTS_SOURCE.format(index=index).encode()}),
+        )
+        if taken and estate.STACKS.joinpath(*place).is_dir()
+    ]
 
 
 def fingerprint(file):
@@ -214,10 +252,9 @@ def supply(workspace, files=()):
     names = estate.Names(workspace)
     wanted = given(files) if files else beside()
     with tempfile.TemporaryDirectory() as scratch:
-        app = estate.STACKS.joinpath(*EVENTS_APP)
-        if not files and terraform.direction(workspace) != "pull" and app.is_dir():
+        for app, more in () if files else apps(workspace):
             pack = pathlib.Path(scratch) / f"{app.name}.tgz"
-            pack.write_bytes(packed(app))
+            pack.write_bytes(packed(app, more))
             wanted["splunk"].append(pack)
         if not any(wanted.values()):
             return "Nothing to upload: no add-on, licence or onboarding file is beside the stacks. Splunk starts without them."

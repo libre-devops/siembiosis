@@ -5,6 +5,7 @@
     ldo-siem prove events --from test-server
     ldo-siem prove events --from hand
     ldo-siem prove all
+    ldo-siem prove sync
 
 An alert is posted to the webhook as Splunk would post one, and looked for in SplunkAlerts_CL and then
 among Microsoft Sentinel's incidents. An event is one line written to the folder Splunk writes events
@@ -22,15 +23,21 @@ The routes into Splunk end in Splunk. With the server 02-splunk builds, `prove a
 sends an event and an alert from the server, waits for the incident, and then asks Splunk for it, where
 the add-ons bring it from Microsoft Graph and from Sentinel's hub. For a Splunk of your own,
 `ldo-siem status` says whether Splunk reads the hubs, and `ldo-siem hub read` what is in them.
+
+`prove sync` shows that Splunk follows Microsoft Sentinel. It raises an incident in Sentinel, waits for
+it in Splunk's lookup siembiosis_incidents, then closes it in Sentinel with a reason, another severity
+and an owner, and waits for the lookup to say the same. The incident it leaves is closed.
 """
 
 import argparse
 import datetime
 import json
+import shlex
 import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 from ldo_siem import estate, terraform, webhook
 
@@ -60,16 +67,20 @@ RAISED = """union isfuzzy=true
 # What each add-on calls what it brings into Splunk: incidents from Microsoft Graph, and rows from a hub.
 FROM_GRAPH, FROM_HUB = "ms365:defender:incident", "mscs:azure:eventhub"
 
-# Asks Splunk, on the server, what carries a mark, until the add-ons have brought it or the time is up.
-# Splunk's password goes to curl in a file only root can read, and never on a command line.
-SEARCH = """set -eu
+# The lookup the app siembiosis_incidents keeps, and where Microsoft Sentinel is asked for an incident.
+LOOKUP = "siembiosis_incidents"
+AZURE, INCIDENTS = "https://management.azure.com", "2024-09-01"
+
+# Asks Splunk one search, on the server, until the answer is enough or the time is up. Splunk's
+# password goes to curl in a file only root can read, and never on a command line.
+ASK = """set -eu
 umask 077
 config=$(mktemp -p /run/siembiosis)
 trap 'rm -f "$config"' EXIT
 printf 'user = "admin:%s"\\n' "$(sed -e 's/[\\\\"]/\\\\&/g' /run/siembiosis/splunk.password)" > "$config"
 give_up=$(( $(date +%s) + {seconds} ))
 while :; do
-  found=$(curl -sk -m 60 -K "$config" https://localhost:8089/services/search/jobs/export -d output_mode=csv --data-urlencode 'search=search index={index} earliest=-4h "{mark}" | stats count by sourcetype' | tail -n +2 | tr -d '"')
+  found=$(curl -sk -m 60 -K "$config" https://localhost:8089/services/search/jobs/export -d output_mode=csv --data-urlencode {search} | tail -n +2 | tr -d '"')
   if {enough}; then break; fi
   if [ "$(date +%s)" -ge "$give_up" ]; then break; fi
   sleep 15
@@ -225,7 +236,20 @@ def search_script(marked, index, seconds, graph, hub):
     """The script that asks Splunk for a mark until it has it from each place it is wanted from: Microsoft Graph, the hub, or both."""
     has = "printf '%s\\n' \"$found\" | grep -q '^{},'"
     enough = " && ".join(has.format(sourcetype) for sourcetype, wanted in ((FROM_GRAPH, graph), (FROM_HUB, hub)) if wanted)
-    return SEARCH.format(mark=marked, index=index, seconds=seconds, enough=enough)
+    search = f'search=search index={index} earliest=-4h "{marked}" | stats count by sourcetype'
+    return ASK.format(search=shlex.quote(search), seconds=seconds, enough=enough)
+
+
+def state_script(marked, wanted, owned, seconds):
+    """The script that asks Splunk's lookup for an incident's state, until it is the state wanted or the time is up.
+
+    The state is one line: status, closing reason, severity and owner, with a bar between them. What is
+    wanted is the first three, and whether an owner has to be there as well.
+    """
+    state = 'coalesce(status, "")."|".coalesce(classification, "")."|".coalesce(severity, "")."|".coalesce(owner, "")'
+    search = f'search=| inputlookup {LOOKUP} where title="*{marked}*" | eval state={state} | table state'
+    line = "^" + "|".join(wanted) + "|" + ("..*$" if owned else "$")
+    return ASK.format(search=shlex.quote(search), seconds=seconds, enough=f"printf '%s\\n' \"$found\" | grep -q -- {shlex.quote(line)}")
 
 
 def prove_all(chosen, names, logs):
@@ -272,12 +296,81 @@ def prove_all(chosen, names, logs):
     return ended
 
 
-ROUTES = {"alerts": prove_alerts, "events": prove_events, "all": prove_all}
+def me():
+    """Who is signed in to the Azure CLI, to give an incident to. Nobody, where that is not a person."""
+    try:
+        return estate.az("ad", "signed-in-user", "show", "--query", "{id: id, names: [userPrincipalName, mail]}")
+    except estate.Refused:
+        return None
+
+
+def in_step(names, marked, wanted, owned, wait):
+    """Wait for Splunk's lookup to hold an incident as wanted: its status, closing reason and severity,
+    and an owner where one is owed. The owner it holds, which may be nobody, or None when it never got there."""
+    started = time.monotonic()
+    printed, complained = estate.on_server(names, state_script(marked, wanted, owned, wait * 60))
+    held = [line.split("|") for line in printed.splitlines() if line.count("|") == 3]
+    for *state, owner in held:
+        if tuple(state) == wanted and (owner or not owned):
+            print(f"Splunk holds it as {', '.join(part for part in wanted if part)} after {waited(time.monotonic() - started)}.")
+            return owner
+    print(
+        (f"Splunk's lookup holds it as {', '.join(part or 'nothing' for part in held[0])}, which is not what Microsoft Sentinel says." if held else f"Splunk's lookup {LOOKUP} does not hold it.")
+        + f" The search SIEMbiosis: keep incidents in step, in the app {LOOKUP}, is what writes it. {complained}".rstrip(),
+        file=sys.stderr,
+    )
+    return None
+
+
+def prove_sync(chosen, names, logs):
+    """Raise an incident in Microsoft Sentinel, change it there, and find each state in Splunk's lookup."""
+    if chosen.sender != "test-server":
+        raise SystemExit("`prove sync` looks inside Splunk, so it needs the server 02-splunk builds: leave --from out, or say test-server.")
+    if terraform.direction(chosen.workspace) == "push" or not terraform.with_server(chosen.workspace):
+        raise SystemExit("`prove sync` changes an incident in Microsoft Sentinel and looks for its state in Splunk, so it needs 03-to-splunk and test_server_enabled.")
+    if "SecurityIncident" not in json.loads(estate.setting(chosen.workspace, "sentinel_tables") or "[]"):
+        raise SystemExit("Splunk learns an incident's state from the table SecurityIncident, which is not among sentinel_tables. Add it, and apply 03-to-splunk and 06-splunk-addons.")
+    marked = mark()
+    address = (
+        f"{AZURE}/subscriptions/{estate.subscription()}/resourceGroups/{names.platform_group}/providers/Microsoft.OperationalInsights"
+        f"/workspaces/{names.workspace_name}/providers/Microsoft.SecurityInsights/incidents/{uuid.uuid4()}?api-version={INCIDENTS}"
+    )
+    first = {
+        "title": f"SIEMbiosis proof {marked}",
+        "description": "Raised by `ldo-siem prove sync` to show that Splunk follows what Microsoft Sentinel says of an incident. It closes it too.",
+        "severity": "Informational",
+        "status": "New",
+    }
+    raised = estate.az("rest", "--method", "put", "--url", address, "--body", json.dumps({"properties": first}))
+    print(f"Raised incident {raised['properties']['incidentNumber']} in Microsoft Sentinel, as New and Informational.")
+    print(f"Waiting up to {chosen.wait} minutes for it in Splunk's lookup {LOOKUP}.")
+    if in_step(names, marked, ("New", "", "Informational"), False, chosen.wait) is None:
+        return 1
+    owner = me()
+    second = {**first, "severity": "Low", "status": "Closed", "classification": "BenignPositive", "classificationReason": "SuspiciousButExpected", "classificationComment": "Closed by `ldo-siem prove sync`."}
+    if owner:
+        second["owner"] = {"objectId": owner["id"]}
+    estate.az("rest", "--method", "put", "--url", address, "--body", json.dumps({"etag": raised.get("etag"), "properties": second}))
+    print("Closed it in Microsoft Sentinel as a benign positive, made it Low" + (", and gave it to you." if owner else "."))
+    print(f"Waiting up to {chosen.wait} minutes for Splunk to say the same.")
+    theirs = in_step(names, marked, ("Closed", "BenignPositive", "Low"), bool(owner), chosen.wait)
+    if theirs is None:
+        return 1
+    if owner:
+        if theirs.lower() not in {name.lower() for name in owner["names"] if name}:
+            print("Splunk holds an owner for it who is not you, as Microsoft Sentinel names you.", file=sys.stderr)
+            return 1
+        print("Its owner in Splunk is you.")
+    print("Splunk follows Microsoft Sentinel: status, closing reason, severity and owner. The incident is closed, and nothing is left to tidy up.")
+    return 0
+
+
+ROUTES = {"alerts": prove_alerts, "events": prove_events, "all": prove_all, "sync": prove_sync}
 
 
 def prove(chosen):
     names = estate.Names(chosen.workspace)
-    chosen.sender = chosen.sender or {"alerts": "here", "events": "hand", "all": "test-server"}[chosen.route]
+    chosen.sender = chosen.sender or {"alerts": "here", "events": "hand", "all": "test-server", "sync": "test-server"}[chosen.route]
     if (chosen.route, chosen.sender) == ("events", "here"):
         raise SystemExit("An event is a line in a folder on the Splunk server, so it cannot be sent from here. Use `--from test-server` or `--from hand`.")
     return ROUTES[chosen.route](chosen, names, estate.workspace_id(names))
@@ -288,7 +381,7 @@ def register(commands, shared):
         "prove", parents=[shared], help="send something marked through a route, and wait for it at the other end",
         description=__doc__.partition("\n\n")[2], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    one.add_argument("route", choices=sorted(ROUTES), help="alerts, from Splunk's webhook to an incident, events, from Splunk's folder to the table, or all, which also finds the incident back in Splunk")
+    one.add_argument("route", choices=sorted(ROUTES), help="alerts, from Splunk's webhook to an incident, events, from Splunk's folder to the table, all, which also finds the incident back in Splunk, or sync, which changes an incident in Sentinel and finds its new state in Splunk")
     one.add_argument("--from", dest="sender", choices=("here", "test-server", "hand"), help="who sends it. An alert goes from here unless you say, an event by hand, and all from the test server")
     one.add_argument("--wait", type=int, default=15, metavar="MINUTES", help="how long to wait at each step, which is 15 minutes unless you say. A workspace that is new takes longer over its first rows")
     one.set_defaults(run=prove)

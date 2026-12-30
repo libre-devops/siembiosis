@@ -327,5 +327,105 @@ class All(Proving):
             self.ldo_siem("prove", "all", azure=self.azure(""))
 
 
+class Sync(Proving):
+    """An incident raised and then changed in Microsoft Sentinel, and each state found in Splunk's lookup."""
+
+    ME = {"id": "11111111-1111-1111-1111-111111111111", "names": ["Analyst@Example.org", None]}
+
+    def setUp(self):
+        super().setUp()
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "sentinel_tables", '["SecurityIncident"]')
+
+    def azure(self, new="New||Informational|", closed="Closed|BenignPositive|Low|analyst@example.org", me=ME):
+        def server(command):
+            script = command[command.index("--scripts") + 1]
+            return f"Enable succeeded: \n[stdout]\n{new if '^New|' in script else closed}\n[stderr]\n"
+
+        return support.Azure(
+            (("vm", "run-command", "invoke"), server),
+            (("rest", "--method put", "Microsoft.SecurityInsights/incidents/"), {"etag": '"first"', "properties": {"incidentNumber": 42}}),
+            (("ad", "signed-in-user", "show"), me),
+            *workspace(self.clock),
+        )
+
+    def puts(self, azure):
+        return [json.loads(azure.argument(command, "--body")) for command in azure.asked if "put" in command]
+
+    def test_splunk_is_found_to_follow_sentinel_through_a_close_a_severity_and_an_owner(self):
+        azure = self.azure()
+        printed = self.ldo_siem("prove", "sync", azure=azure).splitlines()
+        self.assertEqual(self.ended, 0)
+        self.assertEqual(printed[0], "Raised incident 42 in Microsoft Sentinel, as New and Informational.")
+        self.assertIn("Splunk holds it as New, Informational after 0 seconds.", printed)
+        self.assertIn("Closed it in Microsoft Sentinel as a benign positive, made it Low, and gave it to you.", printed)
+        self.assertIn("Splunk holds it as Closed, BenignPositive, Low after 0 seconds.", printed)
+        # Whoever is signed in is never named: an address in a terminal is an address in a log.
+        self.assertEqual(printed[-2], "Its owner in Splunk is you.")
+        self.assertNotIn("example.org", "\n".join(printed).lower())
+        first, second = self.puts(azure)
+        self.assertEqual((first["properties"]["status"], first["properties"]["severity"]), ("New", "Informational"))
+        self.assertIn(MARK, first["properties"]["title"])
+        self.assertEqual(
+            {name: second["properties"][name] for name in ("status", "classification", "classificationReason", "severity", "owner")},
+            {"status": "Closed", "classification": "BenignPositive", "classificationReason": "SuspiciousButExpected", "severity": "Low", "owner": {"objectId": self.ME["id"]}},
+        )
+        # Both go to one incident, and the second says which state it changes.
+        addresses = {azure.argument(command, "--url") for command in azure.asked if "put" in command}
+        self.assertEqual(len(addresses), 1)
+        self.assertIn("/resourceGroups/rg-sym-uks-dev-001/providers/Microsoft.OperationalInsights/workspaces/log-sym-uks-dev-001/", addresses.pop())
+        self.assertEqual(second["etag"], '"first"')
+
+    def test_the_lookup_is_asked_for_the_mark_and_for_each_state_in_turn(self):
+        azure = self.azure()
+        self.ldo_siem("prove", "sync", azure=azure)
+        new, closed = (azure.argument(command, "--scripts") for command in azure.asked if "run-command" in command)
+        self.assertIn(f'| inputlookup siembiosis_incidents where title="*{MARK}*"', new)
+        self.assertIn("grep -q -- '^New||Informational|$'", new)
+        self.assertIn("grep -q -- '^Closed|BenignPositive|Low|..*$'", closed)
+        self.assertIn('-K "$config"', closed)
+
+    def test_a_lookup_that_never_holds_it_ends_with_1_before_anything_is_changed(self):
+        azure = self.azure(new="")
+        self.ldo_siem("prove", "sync", azure=azure)
+        self.assertEqual(self.ended, 1)
+        self.assertIn("Splunk's lookup siembiosis_incidents does not hold it", self.said)
+        self.assertEqual(len(self.puts(azure)), 1)
+
+    def test_a_lookup_that_stays_behind_says_what_it_holds(self):
+        self.ldo_siem("prove", "sync", azure=self.azure(closed="New||Informational|"))
+        self.assertEqual(self.ended, 1)
+        self.assertIn("Splunk's lookup holds it as New, nothing, Informational, nothing, which is not what Microsoft Sentinel says", self.said)
+
+    def test_an_owner_who_is_somebody_else_ends_with_1(self):
+        self.ldo_siem("prove", "sync", azure=self.azure(closed="Closed|BenignPositive|Low|other@example.org"))
+        self.assertEqual(self.ended, 1)
+        self.assertIn("an owner for it who is not you", self.said)
+
+    def test_with_nobody_signed_in_as_a_person_no_owner_is_given_or_looked_for(self):
+        azure = self.azure(closed="Closed|BenignPositive|Low|", me=support.Refuse("signed in as a service principal"))
+        printed = self.ldo_siem("prove", "sync", azure=azure)
+        self.assertEqual(self.ended, 0)
+        self.assertNotIn("owner", self.puts(azure)[1]["properties"])
+        self.assertNotIn("Its owner", printed)
+        closed = [azure.argument(command, "--scripts") for command in azure.asked if "run-command" in command][1]
+        self.assertIn("grep -q -- '^Closed|BenignPositive|Low|$'", closed)
+
+    def test_it_needs_the_test_server_the_route_in_and_the_table(self):
+        with self.assertRaisesRegex(SystemExit, "needs the server 02-splunk builds"):
+            self.ldo_siem("prove", "sync", "--from", "hand", azure=self.azure())
+        self.ldo_siem("set", "sentinel_tables", '["AuditLogs"]')
+        with self.assertRaisesRegex(SystemExit, "SecurityIncident, which is not among sentinel_tables"):
+            self.ldo_siem("prove", "sync", azure=self.azure())
+        self.ldo_siem("set", "direction", "push")
+        with self.assertRaisesRegex(SystemExit, "needs 03-to-splunk and test_server_enabled"):
+            self.ldo_siem("prove", "sync", azure=self.azure())
+        # A pull alone is enough: Sentinel leads, and nothing has to go back.
+        self.ldo_siem("set", "direction", "pull")
+        self.ldo_siem("set", "sentinel_tables", '["SecurityIncident"]')
+        self.ldo_siem("prove", "sync", azure=self.azure())
+        self.assertEqual(self.ended, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

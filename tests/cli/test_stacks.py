@@ -181,8 +181,8 @@ class Stacks(support.Estate):
         played = azure()
         printed = self.ldo_siem("apply", azure=played)
         uploaded = [played.argument(command, "--name") for command in played.asked if "upload" in command]
-        self.assertEqual(uploaded, ["Splunk.License", "addon_100.spl", "siembiosis_events.tgz"])
-        self.assertIn("in splunk: Splunk.License, addon_100.spl, siembiosis_events.tgz.", printed)
+        self.assertEqual(uploaded, ["Splunk.License", "addon_100.spl", "siembiosis_events.tgz", "siembiosis_incidents.tgz"])
+        self.assertIn("in splunk: Splunk.License, addon_100.spl, siembiosis_events.tgz, siembiosis_incidents.tgz.", printed)
         self.assertIn("Splunk is starting again with them.", printed)
         # The upload comes after the server's apply and before the next.
         self.assertLess(printed.index("Uploaded to"), printed.index("The test server's certificate"))
@@ -262,9 +262,10 @@ class Stacks(support.Estate):
         printed = self.ldo_siem("apply", "all", azure=played)
         self.assertEqual(ran(played), [("apply", "01-platform,02-splunk"), ("apply", "03-to-splunk,05-observability,06-splunk-addons")])
         self.assertEqual(played.applied[1][2]["splunk_certificate"], NEW)
-        # Nothing goes to Sentinel, so there is no agent to wait for and no app for events to upload.
+        # Nothing goes to Sentinel, so there is no agent to wait for, and the one app sent is the one for incidents.
         self.assertNotIn("azure_monitor_agent_enabled", self.kept())
-        self.assertIn("Nothing to upload", printed)
+        self.assertIn("in splunk: siembiosis_incidents.tgz.", printed)
+        self.assertNotIn("siembiosis_events", printed)
 
     def test_a_stack_the_direction_leaves_out_is_not_applied_by_name(self):
         self.ldo_siem("set", "direction", "pull")
