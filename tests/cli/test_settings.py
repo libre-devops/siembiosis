@@ -4,7 +4,10 @@
 Run: python3 -m unittest discover -s tests/cli
 """
 
+import contextlib
+import io
 import unittest
+import unittest.mock
 
 import support
 from ldo_siem import estate, settings, terraform
@@ -125,6 +128,22 @@ class Handed(support.Estate):
 
         self.ldo_siem("run", "--", "terraform", "plan", "-out", "tfplan", azure=command)
         self.assertEqual(ran, [(["terraform", "plan", "-out", "tfplan"], "acme")])
+
+    def test_what_was_said_first_is_out_before_the_command_starts(self):
+        order = []
+
+        class Printed(io.StringIO):
+            def flush(self):
+                order.append("out")
+                super().flush()
+
+        def command(arguments, env, check):
+            order.append("ran")
+            return support.types.SimpleNamespace(returncode=0)
+
+        with unittest.mock.patch.object(estate.subprocess, "run", command), contextlib.redirect_stdout(Printed()), contextlib.redirect_stderr(io.StringIO()):
+            settings.run_with("dev", ["terraform", "plan"])
+        self.assertEqual(order[:2], ["out", "ran"])
 
 
 class Named(support.Estate):
