@@ -186,6 +186,11 @@ run "a_rule_for_each_alert_and_one_for_the_alerts_that_never_arrive" {
     condition     = strcontains(local.not_written_query, "resource_workflowName_s =~ \"logic-sym-uks-default-004\"")
     error_message = "The second rule watches this Logic App and no other in the workspace."
   }
+
+  assert {
+    condition     = strcontains(local.not_written_query, "ingestion_time() > ago(15m) and ingestion_time() <= now()")
+    error_message = "Sentinel runs the rule five minutes after the period it queries, and now() is the end of that period. Without the upper bound, a log that arrives in those five minutes is reported by two runs."
+  }
 }
 
 # A rule from an older version of the repository would drop what it does not know, without a word.
@@ -430,6 +435,11 @@ run "sync_back_builds_a_logic_app_that_changes_incidents_in_the_one_workspace" {
   assert {
     condition     = strcontains(local.not_changed_query, "resource_workflowName_s =~ \"logic-sym-uks-default-incidents-004\"") && strcontains(local.not_changed_query, "Change = correlation_clientTrackingId_s")
     error_message = "That rule watches the second Logic App, and names the change by the key Splunk gave it."
+  }
+
+  assert {
+    condition     = strcontains(local.not_changed_query, "ingestion_time() > ago(15m) and ingestion_time() <= now()")
+    error_message = "A failed change is reported once: the query takes the logs that arrived in the fifteen minutes up to the end of the period, and no later."
   }
 }
 
