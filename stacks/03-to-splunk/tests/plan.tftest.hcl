@@ -232,6 +232,44 @@ run "a_private_key_is_refused" {
   expect_failures = [var.splunk_certificate]
 }
 
+run "splunk_may_hold_two_certificates_while_it_changes_over" {
+  command = plan
+
+  variables {
+    splunk_certificate        = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+    splunk_second_certificate = "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n"
+  }
+
+  assert {
+    condition     = toset(keys(module.splunk_app.client_certificate_key_ids)) == toset(["sp-sym-uks-default-splunk|splunk", "sp-sym-uks-default-splunk|second"])
+    error_message = "The app registration holds both, each in a place of its own."
+  }
+}
+
+run "the_second_certificate_alone_is_enough" {
+  command = plan
+
+  variables {
+    splunk_second_certificate = "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n"
+  }
+
+  assert {
+    condition     = toset(keys(module.splunk_app.client_certificate_key_ids)) == toset(["sp-sym-uks-default-splunk|second"])
+    error_message = "Once the older certificate is retired the other stays where it is, whichever place that is."
+  }
+}
+
+run "the_same_certificate_twice_is_refused" {
+  command = plan
+
+  variables {
+    splunk_certificate        = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+    splunk_second_certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+  }
+
+  expect_failures = [var.splunk_second_certificate]
+}
+
 run "sentinel_tables_share_a_hub_of_their_own" {
   command = plan
 

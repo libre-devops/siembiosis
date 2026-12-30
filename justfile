@@ -205,13 +205,33 @@ unset name:
     @python3 scripts/settings.py --workspace "{{ workspace }}" unset "$1"
 
 # Read over Azure's run command, since nothing can connect to the VM. The private key stays on it.
-[doc('Print the public certificate the Splunk VM made for itself, for 03-to-splunk')]
+[doc('Print the public certificate the Splunk VM made for itself')]
 [group('deploy')]
 certificate:
-    @az vm run-command invoke --command-id RunShellScript --only-show-errors \
-      --resource-group "rg-{{ short }}-{{ loc }}-{{ workspace }}-002" --name "vm-app-{{ short }}-{{ loc }}-{{ workspace }}-002" \
-      --scripts 'cat /etc/siembiosis/siembiosis.crt.pem' --query 'value[0].message' --output tsv \
-      | sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p'
+    @python3 scripts/certificate.py --workspace "{{ workspace }}" show
+
+# The pair in use is kept beside the new one on the VM. Nothing changes in Azure until rotate-certificate.
+[doc('Make a new certificate and key on the Splunk VM, and print the certificate')]
+[group('deploy')]
+new-certificate:
+    @python3 scripts/certificate.py --workspace "{{ workspace }}" new
+
+# The app registration then holds the new certificate beside the old one, so Splunk changes over when it
+# suits. With no file, the Splunk VM's own certificate is taken. 05-observability is applied only where
+# it already is: it watches the day each certificate expires.
+[doc('Give Microsoft a new certificate for Splunk, beside the one it has. Example: just rotate-certificate splunk.crt.pem')]
+[group('deploy')]
+[positional-arguments]
+rotate-certificate file="": (_certificate "add" file) (_stack "apply" "to-splunk") _apply-observability-if-there (_certificate "held")
+
+# Run it once Splunk signs in with the newer certificate: after this the older one is refused.
+[doc("Take away whichever of Splunk's two certificates expires sooner")]
+[group('deploy')]
+retire-certificate: (_certificate "retire") (_stack "apply" "to-splunk") _apply-observability-if-there (_certificate "held")
+
+[doc('Show the certificates kept for Splunk, the day each expires, and whether the app registration has them')]
+[group('deploy')]
+certificates: (_certificate "held")
 
 # The address is signed: whoever holds it can post an alert, from the addresses 04-to-sentinel lets call.
 [doc('Print the address Splunk posts its alerts to, from 04-to-sentinel. Keep it as you would a password')]
@@ -224,6 +244,17 @@ webhook:
 _terraform-version:
     @terraform version -json | grep "\"terraform_version\": \"${TFENV_TERRAFORM_VERSION}\"" > /dev/null \
       || { echo "Terraform ${TFENV_TERRAFORM_VERSION} is needed (.terraform-version): install it, or use tfenv or tenv." >&2; exit 1; }
+
+[positional-arguments]
+_certificate action *arguments:
+    @python3 scripts/certificate.py --workspace "{{ workspace }}" "$@"
+
+_apply-observability-if-there:
+    @if python3 scripts/certificate.py --workspace "{{ workspace }}" watched; then \
+      {{ quote(just_executable()) }} workspace="{{ workspace }}" apply observability; \
+    else \
+      echo "05-observability is not applied in {{ workspace }}, so it is left alone."; \
+    fi
 
 # One Terraform operation over one stack or all of them, through LibreDevOpsHelpers, with the
 # environment's kept settings.

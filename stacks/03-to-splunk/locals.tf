@@ -11,6 +11,13 @@ locals {
   namespace_name       = "evhns-${var.short}-${var.loc}-${local.env}-${local.unique}-003"
   storage_account_name = "sa${var.short}${var.loc}${local.env}${local.unique}003"
 
+  # The certificates Splunk may sign in with. Each has a place of its own and never moves to the other,
+  # so adding one or taking one away leaves the other as it is.
+  splunk_certificates = merge(
+    var.splunk_certificate == null ? {} : { splunk = { value = var.splunk_certificate } },
+    var.splunk_second_certificate == null ? {} : { second = { value = var.splunk_second_certificate } },
+  )
+
   # Defender and Sentinel each put every table in a hub of their own, and each record says which table
   # it came from. Two hubs, because a different add-on reads each.
   defender_hub   = "evh-defender"

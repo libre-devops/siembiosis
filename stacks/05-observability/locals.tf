@@ -33,8 +33,20 @@ locals {
   # An activity log alert has no display name, so its hidden-title tag says what it watches.
   ala_workspace_down_name = "ala-${var.short}-${var.loc}-${local.env}-005"
 
-  # The day Splunk's certificate expires, read out of the certificate. Null when none is given.
-  certificate_expires = one(data.tls_certificate.splunk[*].certificates[0].not_after)
+  # The certificates 03-to-splunk holds for Splunk, by the place each has there.
+  splunk_certificates = merge(
+    var.splunk_certificate == null ? {} : { splunk = var.splunk_certificate },
+    var.splunk_second_certificate == null ? {} : { second = var.splunk_second_certificate },
+  )
+
+  # Each one's thumbprint, which is how Microsoft Entra ID and Splunk both name it, and the day it
+  # expires, read out of the certificate.
+  certificates = [
+    for place in sort(keys(data.tls_certificate.splunk)) : {
+      thumbprint = upper(data.tls_certificate.splunk[place].certificates[0].sha1_fingerprint)
+      expires    = data.tls_certificate.splunk[place].certificates[0].not_after
+    }
+  ]
 
   # Each query runs as it stands in Log Analytics, with the defaults its own `let` lines give. Here
   # those lines are set from the variables and from the names above.
@@ -66,9 +78,9 @@ locals {
       file("${path.module}/queries/rows-refused.kql"),
     "/let Rules = [^;]*;/", "let Rules = dynamic(${jsonencode([local.alerts_rule_name, local.events_rule_name])});")
 
-    certificate_expiry = local.certificate_expires == null ? null : replace(replace(
+    certificate_expiry = length(local.certificates) == 0 ? null : replace(replace(
       file("${path.module}/queries/certificate-expiry.kql"),
-      "/let ExpiresOn = [^;]*;/", "let ExpiresOn = datetime(${local.certificate_expires});"),
+      "/let Certificates = [^;]*;/", "let Certificates = datatable (Thumbprint: string, Expires: datetime) [${join(", ", [for c in local.certificates : "\"${c.thumbprint}\", datetime(${c.expires})"])}];"),
     "/let WarnBefore = [^;]*;/", "let WarnBefore = ${var.certificate_expiry_warning_days}d;")
   }
 
@@ -85,7 +97,7 @@ locals {
   # another's alert is open.
   #
   # resolves says whether the alert closes once its query returns nothing. The certificate's does not:
-  # it fires each day it runs, so the email comes daily until a new certificate is in place.
+  # it fires each day it runs, so the email comes daily until that certificate is retired.
   all_alert_rules = {
     (local.sqr_hubs_unread_name) = {
       display_name = "Splunk has stopped reading the event hubs"
@@ -167,7 +179,7 @@ locals {
 
     (local.sqr_certificate_expiry_name) = {
       display_name = "Splunk's certificate is about to expire"
-      description  = "The certificate Splunk signs in to Microsoft with has ${var.certificate_expiry_warning_days} days or fewer left. When it lapses, incidents, Defender's events and Sentinel's tables stop reaching Splunk, and Vector stops sending. Whoever runs Splunk makes a new one, and 03-to-splunk and this stack are applied with it."
+      description  = "A certificate Splunk may sign in to Microsoft with has ${var.certificate_expiry_warning_days} days or fewer left, or has expired. If Splunk still uses it when it lapses, incidents, Defender's events and Sentinel's tables stop reaching Splunk, and Vector stops sending. Whoever runs Splunk makes a new one, just rotate-certificate adds it, and just retire-certificate drops this one once Splunk has changed over."
       severity     = 2
       enabled      = var.alert_certificate_expiry_enabled
       query        = local.queries.certificate_expiry
@@ -175,7 +187,7 @@ locals {
       window       = "P1D"
       lookback     = null
       resolves     = false
-      split_by     = []
+      split_by     = ["Thumbprint"]
     }
   }
 

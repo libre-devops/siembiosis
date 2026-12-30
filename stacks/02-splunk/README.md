@@ -71,7 +71,7 @@ boot, and its private key never leaves the VM.
 just certificate
 ```
 
-[03-to-splunk](../03-to-splunk/README.md) takes it from there. Set `test_server_enabled` in that stack and in
+[03-to-splunk](../03-to-splunk/README.md) takes it from there, with `just rotate-certificate`. Set `test_server_enabled` in that stack and in
 [04-to-sentinel](../04-to-sentinel/README.md), and they find this server's network and address by the names
 this stack gives them.
 

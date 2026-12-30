@@ -1,5 +1,5 @@
 variable "alert_certificate_expiry_enabled" {
-  description = "Run the alert \"Splunk's certificate is about to expire\": the certificate in splunk_certificate has certificate_expiry_warning_days or fewer left. It emails once a day until a new certificate is in place. Without splunk_certificate the rule is not made."
+  description = "Run the alert \"Splunk's certificate is about to expire\": a certificate in splunk_certificate or splunk_second_certificate has certificate_expiry_warning_days or fewer left, or has expired. It emails once a day until that certificate is retired. With neither, the rule is not made."
   type        = bool
   default     = true
   nullable    = false
@@ -84,7 +84,7 @@ variable "alert_workspace_down_enabled" {
 }
 
 variable "certificate_expiry_warning_days" {
-  description = "How many days before Splunk's certificate expires the alert starts. Long enough for whoever runs Splunk to make a new one and for you to apply 03-to-splunk with it."
+  description = "How many days before one of Splunk's certificates expires the alert starts. Long enough for whoever runs Splunk to make a new one, for you to add it, and for Splunk to change over."
   type        = number
   default     = 30
   nullable    = false
@@ -179,12 +179,23 @@ variable "sign_in_quiet_hours" {
 }
 
 variable "splunk_certificate" {
-  description = "The public certificate Splunk signs in with, as PEM text: the same value 03-to-splunk takes, so TF_VAR_splunk_certificate serves both. The stack reads the day it expires and nothing else. Null (the default) leaves the certificate unwatched."
+  description = "The public certificate Splunk signs in with, as PEM text: the same setting 03-to-splunk takes, so one kept value serves both. The stack reads the day it expires and nothing else. With this and splunk_second_certificate both null, no certificate is watched."
   type        = string
   default     = null
 
   validation {
     condition     = var.splunk_certificate == null || (can(regex("-----BEGIN CERTIFICATE-----", var.splunk_certificate)) && !can(regex("PRIVATE KEY", var.splunk_certificate)))
     error_message = "splunk_certificate is the public certificate alone, in PEM. The private key stays with Splunk."
+  }
+}
+
+variable "splunk_second_certificate" {
+  description = "The second public certificate 03-to-splunk holds for Splunk, as PEM text. It is watched as well: a certificate Splunk has not changed from yet still stops Splunk the day it expires."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.splunk_second_certificate == null || (can(regex("-----BEGIN CERTIFICATE-----", var.splunk_second_certificate)) && !can(regex("PRIVATE KEY", var.splunk_second_certificate)))
+    error_message = "splunk_second_certificate is the public certificate alone, in PEM. The private key stays with Splunk."
   }
 }

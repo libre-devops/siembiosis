@@ -106,13 +106,29 @@ variable "short" {
 }
 
 variable "splunk_certificate" {
-  description = "The public certificate Splunk signs in with, as PEM text. Whoever runs Splunk makes the pair and keeps the private key. Null leaves the app registration without one, so nothing can sign in as it."
+  description = "The public certificate Splunk signs in with, as PEM text. Whoever runs Splunk makes the pair and keeps the private key. With this and splunk_second_certificate both null the app registration has none, so nothing can sign in as it. `just rotate-certificate` keeps it for you."
   type        = string
   default     = null
 
   validation {
     condition     = var.splunk_certificate == null || (can(regex("-----BEGIN CERTIFICATE-----", var.splunk_certificate)) && !can(regex("PRIVATE KEY", var.splunk_certificate)))
     error_message = "splunk_certificate is the public certificate alone, in PEM. The private key stays with Splunk."
+  }
+}
+
+variable "splunk_second_certificate" {
+  description = "A second public certificate for Splunk, held beside splunk_certificate, as PEM text. Splunk can sign in with either, so it changes from an old certificate to a new one when it suits and loses nothing in between. Neither comes first: `just rotate-certificate` puts a new certificate in whichever of the two is empty, and `just retire-certificate` empties the one that expires sooner."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.splunk_second_certificate == null || (can(regex("-----BEGIN CERTIFICATE-----", var.splunk_second_certificate)) && !can(regex("PRIVATE KEY", var.splunk_second_certificate)))
+    error_message = "splunk_second_certificate is the public certificate alone, in PEM. The private key stays with Splunk."
+  }
+
+  validation {
+    condition     = var.splunk_second_certificate == null || var.splunk_certificate == null || trimspace(var.splunk_second_certificate) != trimspace(var.splunk_certificate)
+    error_message = "splunk_second_certificate is the same certificate as splunk_certificate. Give each once."
   }
 }
 

@@ -105,6 +105,8 @@ class Names:
         self.to_sentinel_group = f"rg-{stem}-004"
         self.logic_app = f"logic-{stem}-004"
         self.events_rule = f"dcr-{stem}-004"
+
+        self.observability_group = f"rg-{stem}-005"
         self._stem = stem
 
     def namespace(self, subscription_id):

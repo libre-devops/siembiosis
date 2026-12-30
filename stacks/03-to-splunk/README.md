@@ -23,15 +23,21 @@ Privileged Role Administrator.
 
 ## Use it
 
-**1. Get Splunk's public certificate.** Whoever runs Splunk makes the pair, keeps the private key and
-gives you the certificate. For the server `02-splunk` builds, `just certificate` prints it, and
-`test_server_enabled` gives that server a private endpoint to the hubs. The stack finds its network by name,
-so there are no ids to copy.
+**1. Give it Splunk's public certificate.** Whoever runs Splunk makes the pair, keeps the private key and
+gives you the certificate. `just rotate-certificate` keeps it with the environment's settings and applies
+the stack.
 
 ```sh
-just set splunk_certificate "$(just certificate)"
-just set test_server_enabled true   # only with the server 02-splunk builds
-just apply to-splunk
+just rotate-certificate splunk.crt.pem
+```
+
+The server `02-splunk` builds made a pair of its own, which the same recipe fetches when it is given no
+file. `test_server_enabled` gives that server a private endpoint to the hubs. The stack finds its network
+by name, so there are no ids to copy.
+
+```sh
+just set test_server_enabled true
+just rotate-certificate
 ```
 
 **2. Turn on Defender's stream.** It is a setting of the tenant, so it is not in Terraform. Sign in with
@@ -74,11 +80,30 @@ keeps the default sourcetype, `mscs:azure:eventhub`.
 To stop Defender's stream, run `python3 scripts/defender_stream.py remove --name siembiosis`. Do that before
 you destroy the stack: Defender keeps the setting when its hub is gone.
 
+## A new certificate
+
+A certificate expires, and the app registration holds two so that changing one has no gap. Splunk can
+sign in with either.
+
+1. Whoever runs Splunk makes a new pair and gives you the certificate. On the server `02-splunk` builds,
+   `just new-certificate` makes it, and keeps the pair in use beside it.
+2. `just rotate-certificate splunk.crt.pem` adds it beside the old one and applies. With no file it takes
+   the test server's.
+3. The Splunk team changes the add-ons' account over to the new pair, when it suits them. So does
+   anybody who runs Vector with the old one.
+4. `just retire-certificate` takes the older certificate away, and applies. From then on it is refused.
+
+`just certificates` shows what is held, the day each expires, and whether the app registration has it.
+A file with a private key in it is refused: only the certificate leaves Splunk.
+
+Where [05-observability](../05-observability/README.md) is applied, both recipes apply it too. Its alert
+names a certificate from 30 days before its last day until it is retired.
+
 ## Settings
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `splunk_certificate` | none | The public certificate, as PEM text. Nothing can sign in as the app without it. |
+| `splunk_certificate`, `splunk_second_certificate` | none | The public certificates, as PEM text. `just rotate-certificate` keeps them. Nothing can sign in as the app without one. |
 | `event_hub_public_network_access_enabled` | `true` | `false` leaves only private endpoints and Microsoft's trusted services. Defender's events and the Sentinel tables still arrive. |
 | `event_hub_retention_days` | `7` | How long a hub keeps an event, and so how long Splunk can be down without losing one. |
 | `sentinel_tables` | none | The Sentinel tables to send. A table Splunk writes to is refused. |
