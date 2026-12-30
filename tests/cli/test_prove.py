@@ -427,5 +427,97 @@ class Sync(Proving):
         self.assertEqual(self.ended, 0)
 
 
+class Back(Proving):
+    """The way back: a change asked for in Splunk and found in Microsoft Sentinel, and Sentinel's own change standing."""
+
+    ASKED = "The change. It is sent within five minutes, and shows in siembiosis_incidents once the incident's own SIEM has made it."
+
+    def setUp(self):
+        super().setUp()
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "sentinel_tables", '["SecurityIncident"]')
+        self.ldo_siem("set", "sync_back", "true")
+        # The incident as Sentinel has it, and what Splunk did with each change it was asked for.
+        self.incident, self.puts = {"etag": '"0"', "properties": {"incidentNumber": 42}}, 0
+        self.asked = []
+
+    def azure(self, makes=True, ends="overtaken", keeps=True):
+        def put(command):
+            self.puts += 1
+            self.incident = {"etag": f'"{self.puts}"', "properties": {"incidentNumber": 42, **json.loads(command[command.index("--body") + 1])["properties"]}}
+            return self.incident
+
+        def server(command):
+            script = command[command.index("--scripts") + 1]
+            if "siembiosis_incidents_change" in script:
+                self.asked.append(script)
+                # The Logic App makes the first change. The second it cancels, since Sentinel has moved on.
+                if makes and len(self.asked) == 1:
+                    self.incident["properties"].update(status="Active", severity="Medium", classification=None)
+                said = self.ASKED if keeps else "Nothing: the incident is like this already."
+            elif "siembiosis_incident_changes" in script:
+                said = ends
+            else:
+                properties = self.incident["properties"]
+                said = "|".join((properties["status"], properties.get("classification") or "", properties["severity"], ""))
+            return f"Enable succeeded: \n[stdout]\n{said}\n[stderr]\n"
+
+        return support.Azure(
+            (("vm", "run-command", "invoke"), server),
+            (("rest", "--method put", "Microsoft.SecurityInsights/incidents/"), put),
+            (("rest", "--method get", "Microsoft.SecurityInsights/incidents/"), lambda _: self.incident),
+            (("ad", "signed-in-user", "show"), support.Refuse("signed in as a service principal")),
+            *workspace(self.clock),
+        )
+
+    def test_a_change_made_in_splunk_is_found_in_sentinel_and_sentinels_own_stands(self):
+        azure = self.azure()
+        printed = self.ldo_siem("prove", "sync", azure=azure).splitlines()
+        self.assertEqual(self.ended, 0)
+        self.assertIn("Splunk follows Microsoft Sentinel: status, closing reason, severity and owner. sync_back is on, so now the way back.", printed)
+        self.assertIn("Microsoft Sentinel says Active and Medium after 0 seconds. Waiting for Splunk's lookup to hear it back.", printed)
+        self.assertIn("Splunk dropped its change as overtaken after 0 seconds, and Microsoft Sentinel still says Active and High.", printed)
+        self.assertTrue(printed[-1].startswith("Both ways: a change made in Splunk is made in Microsoft Sentinel, and Sentinel's own change stands"))
+        first, second = self.asked
+        self.assertIn(f'| inputlookup siembiosis_incidents where title="*{MARK}*" | eval status="Active", severity="Medium" | `siembiosis_incidents_change`', first)
+        self.assertIn('eval status="Closed", classification="FalsePositive", classification_reason="InaccurateData" | `siembiosis_incidents_change`', second)
+        # Sentinel is changed before Splunk is asked the second time, and the incident is left closed.
+        puts = [json.loads(azure.argument(command, "--body")) for command in azure.asked if "put" in command]
+        self.assertEqual([put["properties"]["severity"] for put in puts], ["Informational", "Low", "High", "High"])
+        self.assertEqual((puts[-1]["properties"]["status"], puts[-1]["properties"]["classification"]), ("Closed", "BenignPositive"))
+        order = [" ".join(command) for command in azure.asked]
+        high = next(index for index, command in enumerate(order) if "put" in command and '"severity": "High"' in command)
+        self.assertLess(high, next(index for index, command in enumerate(order) if "FalsePositive" in command))
+        # A change in Sentinel is written with the etag just read, and with everything else as it was.
+        self.assertEqual((puts[2]["etag"], puts[2]["properties"]["status"], puts[2]["properties"]["title"]), ('"2"', "Active", puts[0]["properties"]["title"]))
+
+    def test_a_change_splunk_would_not_keep_stops_it(self):
+        self.ldo_siem("prove", "sync", azure=self.azure(keeps=False))
+        self.assertEqual(self.ended, 1)
+        self.assertIn("Splunk did not keep the change: Nothing: the incident is like this already.", self.said)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_a_change_that_never_reaches_sentinel_says_where_to_look(self):
+        self.ldo_siem("prove", "sync", azure=self.azure(makes=False))
+        self.assertEqual(self.ended, 1)
+        self.assertIn("Microsoft Sentinel does not say so.", self.said)
+        self.assertIn("the run history of logic-sym-uks-dev-incidents-004", self.said)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_a_second_change_that_was_made_after_all_is_not_passed_off_as_the_rule_working(self):
+        for ends in ("done", "sent", ""):
+            self.asked = []
+            self.ldo_siem("prove", "sync", azure=self.azure(ends=ends))
+            self.assertEqual(self.ended, 1)
+            self.assertIn(f"Splunk's change ended as {ends or 'nothing'}, and Microsoft Sentinel says Active and High.", self.said)
+
+    def test_the_wait_for_the_change_ends_once_it_has_ended(self):
+        azure = self.azure()
+        self.ldo_siem("prove", "sync", azure=azure)
+        (script,) = [azure.argument(command, "--scripts") for command in azure.asked if "run-command" in command and "siembiosis_incident_changes" in azure.argument(command, "--scripts")]
+        self.assertIn(f'| inputlookup siembiosis_incident_changes where title="*{MARK}*" | sort 0 - asked | head 1 | table state', script)
+        self.assertIn("if case \"$found\" in waiting|sent|'') false;; esac; then break; fi", script)
+
+
 if __name__ == "__main__":
     unittest.main()
