@@ -27,6 +27,8 @@ Splunk's add-ons up with it. A server that is built again makes a new certificat
 carries it on. Nothing signs in to Microsoft with it when Splunk only pushes, so there it is not asked.
 """
 
+import json
+import secrets
 import shutil
 
 from ldo_siem import certificate, estate, server, terraform
@@ -112,9 +114,36 @@ def rest_of(workspace, rest, waits):
     return terraform.run(workspace, "apply", ADDONS)
 
 
+def for_pipeline(workspace, stack="all"):
+    """What a GitHub Actions run needs, in the form $GITHUB_ENV takes: each setting as Terraform reads
+    it from the environment, and the stacks to run, in order, as JSON.
+
+    The test server is never among them. Its files are Splunk's, which are in no repository, so it is
+    set up from a workstation, where `ldo-siem apply all` has them.
+    """
+    if terraform.named(stack) in terraform.SERVER_STACKS:
+        raise SystemExit(f"{terraform.named(stack)} is the test server's, which a pipeline does not set up. `ldo-siem apply all` does, from a workstation that has Splunk's files.")
+    folders = [folder for folder in terraform.chosen(workspace, stack) if folder not in terraform.SERVER_STACKS]
+    lines = []
+    for name, value in sorted(estate.read_settings(workspace).items()):
+        if not name.isidentifier():
+            raise SystemExit(f"{name!r} is not a setting's name, so it is not handed to the run.")
+        # A value may run over several lines, as a certificate does, so each is fenced by a word of its own.
+        fence = f"siembiosis_{secrets.token_hex(8)}"
+        lines.append(f"TF_VAR_{name}<<{fence}\n{estate.as_environment(value)}\n{fence}")
+    lines.append(f"SIEMBIOSIS_STACKS={json.dumps(folders)}")
+    return "\n".join(lines)
+
+
 def register(commands, shared):
     every = commands.add_parser("stacks", parents=[shared], help="list the stacks, in the order an apply takes them")
     every.set_defaults(run=lambda chosen: print(listed(chosen.workspace)))
+    pipeline = commands.add_parser(
+        "pipeline", parents=[shared], help="print the settings and the stacks for a GitHub Actions run, in the form $GITHUB_ENV takes",
+        description="Print each setting kept as a TF_VAR_ variable, and SIEMBIOSIS_STACKS, the stacks an apply takes here as JSON, without the test server's. .github/workflows/deploy.yml appends it to $GITHUB_ENV.",
+    )
+    pipeline.add_argument("stack", nargs="?", default="all", help="a stack by its folder's name, with or without the number. Left out, every stack the environment takes")
+    pipeline.set_defaults(run=lambda chosen: print(for_pipeline(chosen.workspace, chosen.stack)))
     for operation, does in OPERATIONS.items():
         one = commands.add_parser(operation, parents=[shared], help=does, description=__doc__.partition("\n\n")[2])
         one.add_argument("stack", nargs="?", default="all", help="a stack by its folder's name, with or without the number. Left out, every stack")
