@@ -453,6 +453,16 @@ by hand.
   an incident in Sentinel, and the lookup held it as New seven minutes later. It closed the incident in
   Sentinel as a benign positive, lowered its severity and gave it an owner, and five minutes after that
   the lookup said the same of all four.
+- **A change made in Splunk was made in Sentinel, and Sentinel's own change stood.** 04-to-sentinel was
+  applied with `sync_back`. Its first apply was refused, since Azure takes no pattern in a trigger's
+  schema, and its second built the Logic App, its role and its rule. Posted by hand from the test
+  server, the Logic App reopened an incident, did nothing with the same change again, cancelled a change
+  against a state Sentinel no longer had, answered 400 to a status that is not one, and failed at its
+  first step, changing nothing, for an incident id that was a path. `ldo-siem prove sync` then ran the
+  whole of it in 24 minutes. Asked in Splunk to reopen the incident, Sentinel said so 77 seconds later,
+  and Splunk's lookup three minutes after that. With the incident then changed in Sentinel and a close
+  asked for in Splunk before Splunk had heard, the Logic App cancelled the close, Splunk marked its
+  change overtaken six and a half minutes later, and Sentinel still said what it had been given.
 
 ## Still to prove
 
@@ -466,3 +476,5 @@ by hand.
   Defender streams nothing out of it. The tests of the other two play Azure.
 - An estate with `direction` set to `pull`, read by a Splunk. Its hub was read as Splunk would.
 - The app for incidents on a Splunk that is not the test server, or reading an index other than `main`.
+- `sync_back` asked for by somebody who is not an admin in Splunk, and with a webhook allow list, as
+  Splunk Cloud keeps one. A change that is sent three times and given up on.

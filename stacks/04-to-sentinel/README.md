@@ -287,6 +287,9 @@ Sentinel, then makes two changes at once and shows that Sentinel's stands.
   against what Sentinel says by then.
 - Splunk's webhook does not wait for an answer, so Splunk never sees a run fail. It learns that a change
   was made from what Sentinel sends back, and gives up on one that has not shown after three tries.
+- A Logic App's runs take a while to start reaching the workspace after it is first built. Here the
+  runs of the first quarter of an hour never arrived, and one made 39 minutes after the apply did. A
+  run that fails in that time raises nothing, and `ldo-siem status` still counts it.
 - One Splunk sends its changes to one workspace: the search has one address.
 - Comments are not sent, and neither is anything else about an incident.
 
