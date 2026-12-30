@@ -236,5 +236,63 @@ class Events(Proving):
         self.assertIn("see whether Azure Monitor Agent or Vector is running", self.said)
 
 
+class All(Proving):
+    """An event and an alert out, and the incident back in Splunk by both add-ons."""
+
+    def setUp(self):
+        super().setUp()
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "sentinel_tables", '["SecurityIncident", "SecurityAlert"]')
+
+    def azure(self, found):
+        def server(command):
+            script = command[command.index("--scripts") + 1]
+            said = "202" if script.startswith("curl -sS -o /dev/null") else found if "search/jobs/export" in script else "written"
+            return f"Enable succeeded: \n[stdout]\n{said}\n[stderr]\n"
+
+        return support.Azure((("vm", "run-command", "invoke"), server), *workspace(self.clock, alert_after=0, incident_after=0, event_after=0))
+
+    def test_a_mark_that_goes_all_the_way_round_is_found_in_splunk_by_both_routes(self):
+        azure = self.azure("ms365:defender:incident,1\nms365:defender:incident:alerts,1\nmscs:azure:eventhub,2")
+        printed = self.ldo_siem("prove", "all", azure=azure).splitlines()
+        self.assertEqual(
+            printed[-4:],
+            [
+                "Waiting up to 15 minutes for the incident in Splunk.",
+                "Splunk has it from Microsoft Graph, as ms365:defender:incident.",
+                "Splunk has it from Sentinel's hub, as mscs:azure:eventhub.",
+                "Every route a mark can travel carried it. Raw Defender events are Defender's to send: `ldo-siem status` says whether they arrive.",
+            ],
+        )
+        self.assertEqual(self.ended, 0)
+        search = next(script for script in (azure.argument(command, "--scripts") for command in azure.asked if "run-command" in command) if "search/jobs/export" in script)
+        self.assertIn(f'search=search index=main earliest=-4h "{MARK}" | stats count by sourcetype', search)
+        self.assertIn("give_up=$(( $(date +%s) + 900 ))", search)
+        # Splunk's password reaches curl in a file, never as an argument.
+        self.assertIn('-K "$config"', search)
+        self.assertNotIn("-u ", search)
+
+    def test_an_incident_one_add_on_did_not_bring_ends_with_1_and_says_which(self):
+        self.ldo_siem("prove", "all", azure=self.azure("ms365:defender:incident,1"))
+        self.assertEqual(self.ended, 1)
+        self.assertIn("Splunk does not have it from Sentinel's hub", self.said)
+
+    def test_where_incidents_are_not_sent_to_the_hub_it_is_not_looked_for_there(self):
+        self.ldo_siem("set", "sentinel_tables", '["AuditLogs"]')
+        azure = self.azure("ms365:defender:incident,1")
+        printed = self.ldo_siem("prove", "all", azure=azure)
+        self.assertIn("SecurityIncident is not among sentinel_tables", printed)
+        self.assertEqual(self.ended, 0)
+        search = next(script for script in (azure.argument(command, "--scripts") for command in azure.asked if "run-command" in command) if "search/jobs/export" in script)
+        self.assertNotIn("grep -q '^mscs:azure:eventhub'", search)
+
+    def test_it_needs_the_test_server_and_both_directions(self):
+        with self.assertRaisesRegex(SystemExit, "needs the server 02-splunk builds"):
+            self.ldo_siem("prove", "all", "--from", "hand", azure=self.azure(""))
+        self.ldo_siem("set", "direction", "push")
+        with self.assertRaisesRegex(SystemExit, "needs both directions and test_server_enabled"):
+            self.ldo_siem("prove", "all", azure=self.azure(""))
+
+
 if __name__ == "__main__":
     unittest.main()

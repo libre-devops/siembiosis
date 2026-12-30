@@ -4,6 +4,7 @@
     ldo-siem prove alerts --from test-server
     ldo-siem prove events --from test-server
     ldo-siem prove events --from hand
+    ldo-siem prove all
 
 An alert is posted to the webhook as Splunk would post one, and looked for in SplunkAlerts_CL and then
 among Microsoft Sentinel's incidents. An event is one line written to the folder Splunk writes events
@@ -15,7 +16,11 @@ mistaken for it.
     --from hand          print what to run where Splunk runs, and wait for it to arrive
 
 An alert leaves a real incident in Microsoft Sentinel, of Informational severity, named after the mark.
-Close it when you have seen it. The routes into Splunk end in Splunk, where this cannot look:
+Close it when you have seen it.
+
+The routes into Splunk end in Splunk. With the server 02-splunk builds, `prove all` looks there too: it
+sends an event and an alert from the server, waits for the incident, and then asks Splunk for it, where
+the add-ons bring it from Microsoft Graph and from Sentinel's hub. For a Splunk of your own,
 `ldo-siem status` says whether Splunk reads the hubs, and `ldo-siem hub read` what is in them.
 """
 
@@ -27,7 +32,7 @@ import time
 import urllib.error
 import urllib.request
 
-from ldo_siem import estate, webhook
+from ldo_siem import estate, terraform, webhook
 
 # How often the workspace is asked, in seconds. A row takes a minute or two to be there to find.
 EVERY = 15
@@ -47,6 +52,26 @@ RAISED = """union isfuzzy=true
     (SecurityAlert | project TimeGenerated, AlertName)
 | where AlertName contains "{mark}"
 | take 1"""
+
+# What each add-on calls what it brings into Splunk: incidents from Microsoft Graph, and rows from a hub.
+FROM_GRAPH, FROM_HUB = "ms365:defender:incident", "mscs:azure:eventhub"
+
+# Asks Splunk, on the server, what carries a mark, until the add-ons have brought it or the time is up.
+# Splunk's password goes to curl in a file only root can read, and never on a command line.
+SEARCH = """set -eu
+umask 077
+config=$(mktemp -p /run/siembiosis)
+trap 'rm -f "$config"' EXIT
+printf 'user = "admin:%s"\\n' "$(sed -e 's/[\\\\"]/\\\\&/g' /run/siembiosis/splunk.password)" > "$config"
+give_up=$(( $(date +%s) + {seconds} ))
+while :; do
+  found=$(curl -sk -m 60 -K "$config" https://localhost:8089/services/search/jobs/export -d output_mode=csv --data-urlencode 'search=search index={index} earliest=-4h "{mark}" | stats count by sourcetype' | tail -n +2 | tr -d '"')
+  if {enough}; then break; fi
+  if [ "$(date +%s)" -ge "$give_up" ]; then break; fi
+  sleep 15
+done
+printf '%s\\n' "$found"
+"""
 
 
 def mark(now=None):
@@ -134,8 +159,8 @@ def wait_for(logs, kql, what, give_up, started):
         time.sleep(EVERY)
 
 
-def prove_alerts(chosen, names, logs):
-    marked = mark()
+def prove_alerts(chosen, names, logs, marked=None):
+    marked = marked or mark()
     body = alert(marked)
     if chosen.sender == "hand":
         print("Post this where Splunk runs, with the webhook's address in place of ADDRESS (`ldo-siem webhook show` prints it):\n")
@@ -191,12 +216,52 @@ def prove_events(chosen, names, logs):
     return 0
 
 
-ROUTES = {"alerts": prove_alerts, "events": prove_events}
+def search_script(marked, index, seconds, hub):
+    """The script that asks Splunk for a mark until it has it from Microsoft Graph, and from the hub where that is wanted."""
+    has = "printf '%s\\n' \"$found\" | grep -q '^{},'"
+    enough = " && ".join(has.format(sourcetype) for sourcetype in ((FROM_GRAPH, FROM_HUB) if hub else (FROM_GRAPH,)))
+    return SEARCH.format(mark=marked, index=index, seconds=seconds, enough=enough)
+
+
+def prove_all(chosen, names, logs):
+    """Send an event and an alert from the test server, and find the incident the alert becomes back in Splunk."""
+    if chosen.sender != "test-server":
+        raise SystemExit("`prove all` looks inside Splunk, so it needs the server 02-splunk builds: leave --from out, or say test-server.")
+    if terraform.direction(chosen.workspace) != "both" or not terraform.with_server(chosen.workspace):
+        raise SystemExit("`prove all` sends an alert out and looks for its incident back in, so it needs both directions and test_server_enabled.")
+    marked = mark()
+    ended = prove_events(chosen, names, logs)
+    if prove_alerts(chosen, names, logs, marked):
+        return 1
+    tables = json.loads(estate.setting(chosen.workspace, "sentinel_tables") or "[]")
+    hub = "SecurityIncident" in tables
+    print(f"Waiting up to {chosen.wait} minutes for the incident in Splunk.")
+    index = estate.setting(chosen.workspace, "splunk_index") or "main"
+    printed, complained = estate.on_server(names, search_script(marked, index, chosen.wait * 60, hub))
+    found = dict(line.split(",", 1) for line in printed.splitlines() if "," in line)
+    if FROM_GRAPH in found:
+        print(f"Splunk has it from Microsoft Graph, as {FROM_GRAPH}.")
+    else:
+        print(f"Splunk does not have it from Microsoft Graph. {complained}".rstrip(), file=sys.stderr)
+        ended = 1
+    if not hub:
+        print("SecurityIncident is not among sentinel_tables, so it is not looked for from Sentinel's hub.")
+    elif FROM_HUB in found:
+        print(f"Splunk has it from Sentinel's hub, as {FROM_HUB}.")
+    else:
+        print("Splunk does not have it from Sentinel's hub. `ldo-siem status` says whether the hub is read.", file=sys.stderr)
+        ended = 1
+    if not ended:
+        print("Every route a mark can travel carried it. Raw Defender events are Defender's to send: `ldo-siem status` says whether they arrive.")
+    return ended
+
+
+ROUTES = {"alerts": prove_alerts, "events": prove_events, "all": prove_all}
 
 
 def prove(chosen):
     names = estate.Names(chosen.workspace)
-    chosen.sender = chosen.sender or ("here" if chosen.route == "alerts" else "hand")
+    chosen.sender = chosen.sender or {"alerts": "here", "events": "hand", "all": "test-server"}[chosen.route]
     if (chosen.route, chosen.sender) == ("events", "here"):
         raise SystemExit("An event is a line in a folder on the Splunk server, so it cannot be sent from here. Use `--from test-server` or `--from hand`.")
     return ROUTES[chosen.route](chosen, names, estate.workspace_id(names))
@@ -207,7 +272,7 @@ def register(commands, shared):
         "prove", parents=[shared], help="send something marked through a route, and wait for it at the other end",
         description=__doc__.partition("\n\n")[2], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    one.add_argument("route", choices=sorted(ROUTES), help="alerts, from Splunk's webhook to an incident, or events, from Splunk's folder to the table")
-    one.add_argument("--from", dest="sender", choices=("here", "test-server", "hand"), help="who sends it. An alert goes from here unless you say, and an event by hand")
+    one.add_argument("route", choices=sorted(ROUTES), help="alerts, from Splunk's webhook to an incident, events, from Splunk's folder to the table, or all, which also finds the incident back in Splunk")
+    one.add_argument("--from", dest="sender", choices=("here", "test-server", "hand"), help="who sends it. An alert goes from here unless you say, an event by hand, and all from the test server")
     one.add_argument("--wait", type=int, default=15, metavar="MINUTES", help="how long to wait for it, which is 15 minutes unless you say")
     one.set_defaults(run=prove)

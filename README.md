@@ -134,6 +134,13 @@ That one apply builds the server, uploads the files, hands the certificate the s
 puts Azure Monitor Agent on the server and sets up Splunk's add-ons, with nothing to do in between.
 [02-splunk](stacks/02-splunk/README.md#use-it) says what each of those is, and how to do one by hand.
 
+Then one command says whether it works. It sends an event and an alert from the server, waits for the
+incident Microsoft Sentinel raises, and looks for that incident in Splunk:
+
+```sh
+./ldo-siem prove all
+```
+
 To take one direction alone, say so before the first apply. `./ldo-siem stacks` then shows what is left
 out, and plan and apply leave it out too:
 
@@ -161,6 +168,7 @@ when you need one, and `./ldo-siem <command> --help` what it takes.
 | --- | --- |
 | `./ldo-siem status` | Says whether each route still carries data, and what was found. It ends with 1 when something needs a look, so a schedule can run it |
 | `./ldo-siem prove alerts`, `prove events` | Sends something marked through a route from Splunk, and waits for it in Sentinel |
+| `./ldo-siem prove all` | With the test server: sends an event and an alert, waits for the incident, and finds it back in Splunk, brought by both add-ons. It ends with 1 unless every route carried the mark |
 | `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
 | `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all that the `direction` takes in order, with the settings kept. With the test server in use, `apply all` also uploads Splunk's files, keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
 | `./ldo-siem server upload` | Takes Splunk's add-ons and licence to the test server, and restarts Splunk when one changed |
