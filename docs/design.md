@@ -342,11 +342,14 @@ by hand.
   found its alert in `SplunkAlerts_CL` at once, and an incident four minutes later. As Sentinel raised
   that incident the add-ons brought it into Splunk's index: from Microsoft Graph with its alert, and
   from the hub as one row of `SecurityIncident` and one of `SecurityAlert`.
+- **Splunk was stopped for eleven minutes and missed nothing.** Four minutes into the stop, Microsoft
+  Sentinel raised an incident. A minute after Splunk was started again its index held that incident and
+  its alert from Microsoft Graph, and within two the row of `SecurityIncident` and the row of
+  `SecurityAlert` from the hub. Each was there once, and nothing indexed since the stop was there twice.
 
 ## Still to prove
 
 - A raw Defender event in Splunk's index, through the add-on. The other two kinds are there.
-- Splunk down for ten minutes, and nothing missing when it is back.
 - Azure Monitor Agent on a server outside Azure, through Azure Arc.
 - Either sender on Windows.
 - Alerts through Logic App Standard, on a private address.
