@@ -10,11 +10,6 @@ Ansible role through it, and takes the Bastion away again.
 
 ![One apply in six steps. 02-splunk builds the server and Splunk starts in it. The server makes its own certificate, and the public half goes to the app registration. 06-splunk-addons opens a Bastion in the subnet kept for one. The Ansible role signs in through it with Entra ID and sets the add-ons up. The add-ons sign in to Microsoft and start to pull from Microsoft Graph and the Event Hubs. The Bastion is removed once the role has run.](../../docs/diagrams/export/siembiosis-Test-server.svg)
 
-> [!NOTE]
-> Applied twice on 30 December 2026 to a test server built from nothing that day. The first apply set
-> both add-ons up, and the second changed nothing. [Proven so far](../../docs/design.md#proven-so-far)
-> says what was seen.
-
 ## What it does
 
 | What | Module | Notes |

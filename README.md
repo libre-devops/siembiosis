@@ -25,23 +25,17 @@ SIEMbiosis is for teams that run Sentinel and Splunk side by side. Incidents and
 Splunk, and alerts and raw events go from Splunk to Sentinel. Each route signs in with a managed
 identity where the products allow one.
 
-> [!NOTE]
-> All five routes have run in Azure, four of them from end to end with Splunk's own add-ons. On the
-> fifth, raw Defender events reached the hub before the add-ons were there, and the add-on has since
-> read the hub and found it empty: no event has been through both yet.
-> [Proven so far](docs/design.md#proven-so-far) keeps the list.
-
 ## Routes
 
 ![Five routes. Three go from Microsoft to Splunk: incidents through Microsoft Graph, raw Defender events through an Event Hub, and Sentinel tables through a data export rule and Event Hubs. Two go from Splunk to Sentinel: alerts through a webhook and a Logic App, and events through files that a sender on the Splunk server reads.](docs/diagrams/export/siembiosis-Routes.svg)
 
-| What moves | How it gets there | State |
-| --- | --- | --- |
-| Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph | Proven |
-| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it | Proven as far as the hub, and the add-on reads the hub. No event has been through both yet |
-| Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it | Proven |
-| Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident | Proven |
-| Splunk events, to Sentinel | Splunk writes them to a folder, and Azure Monitor Agent or Vector sends them on to `SplunkEvents_CL` | Proven on Linux, with both |
+| What moves | How it gets there |
+| --- | --- |
+| Defender and Sentinel incidents, to Splunk | Splunk's add-on for Microsoft Security reads them from Microsoft Graph |
+| Raw Defender events, to Splunk | Defender streams them to an Event Hub, and the same add-on reads it |
+| Sentinel tables, to Splunk | A data export rule sends them to an Event Hub, and Splunk's add-on for Microsoft Cloud Services reads it |
+| Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident |
+| Splunk events, to Sentinel | Splunk writes them to a folder, and Azure Monitor Agent or Vector sends them on to `SplunkEvents_CL` |
 
 Microsoft Sentinel on its own is enough for four of the five: it needs no Microsoft 365 E5 licence, and
 Microsoft Graph hands over its incidents once the workspace is connected to the Defender portal. Raw
@@ -63,7 +57,7 @@ close or a new owner in Sentinel shows in Splunk a few minutes later. Sentinel l
 Both ways is an option, and never the default. With `./ldo-siem set sync_back true`, a change somebody
 asks for in Splunk is made in Sentinel by a second Logic App, unless Sentinel has changed the incident
 since Splunk last heard: then Sentinel's own change stands. [Sync](docs/design.md#sync) says how each
-way works, and what is not built.
+way works.
 
 [docs/design.md](docs/design.md) covers each route: what signs in with what, what the Splunk team is
 asked to do, and what changes in a private network.
@@ -79,7 +73,7 @@ asked to do, and what changes in a private network.
 | [05-observability](stacks/05-observability/README.md) | Alerts that email you when a route goes quiet, or Splunk's certificate is about to expire |
 | [06-splunk-addons](stacks/06-splunk-addons/README.md) | The add-ons on the test server, set up through a Bastion that is there only while it runs. Leave it out if you have Splunk |
 
-![Six stacks in the order an apply takes them: 01-platform, 02-splunk, 03-to-splunk, 04-to-sentinel, 05-observability and 06-splunk-addons. The direction setting takes some of them: pull leaves out 04-to-sentinel, push leaves out 03-to-splunk and 06-splunk-addons, and both takes every stack. Sync, a push into Splunk and a pull by Sentinel are not built.](docs/diagrams/export/siembiosis-Stacks.svg)
+![Six stacks in the order an apply takes them: 01-platform, 02-splunk, 03-to-splunk, 04-to-sentinel, 05-observability and 06-splunk-addons. The direction setting takes some of them: pull leaves out 04-to-sentinel, push leaves out 03-to-splunk and 06-splunk-addons, and both takes every stack. Incident synchronisation runs from Sentinel to Splunk, and from Splunk to Sentinel as an option.](docs/diagrams/export/siembiosis-Stacks.svg)
 
 A stack finds what another one built by its name, so no id or address is copied from one to the next. Keep
 `short`, `loc` and the workspace the same in each.
