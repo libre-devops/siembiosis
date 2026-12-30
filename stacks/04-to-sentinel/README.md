@@ -19,10 +19,18 @@ tables they land in.
 ## Alerts
 
 **1. Say where Splunk calls from.** Nobody can call the webhook until you do. Use the public addresses
-of the search heads, or the `egress_ip_address` output of `02-splunk`.
+of the search heads.
 
 ```sh
 export TF_VAR_splunk_ip_addresses='["203.0.113.10"]'
+just apply to-sentinel
+```
+
+For the server `02-splunk` builds, set `test_server_enabled` instead. The stack finds that server's
+address by name and lets it call, so there is no address to copy.
+
+```sh
+export TF_VAR_test_server_enabled=true
 just apply to-sentinel
 ```
 
@@ -146,14 +154,18 @@ export TF_VAR_splunk_server_ids='{"hf01": "<resource id>"}'
 just apply to-sentinel
 ```
 
-For Vector, give it an app registration. The `splunk_identity` output of `03-to-splunk` is the one Splunk
-already has a certificate for.
+For Vector, say which app registration it signs in as. `{}` is the one `03-to-splunk` made, which Splunk
+already has a certificate for. The stack finds it by name, so there are no ids to copy.
 
 ```sh
-export TF_VAR_vector_identity='{"client_id": "<id>", "object_id": "<id>"}'
+export TF_VAR_vector_identity='{}'
 just apply to-sentinel
 terraform -chdir=stacks/04-to-sentinel output -json vector_settings > siembiosis.json
 ```
+
+For an app registration of your own, give its ids: `'{"client_id": "<id>", "object_id": "<id>"}'`. To find
+`03-to-splunk`'s, whoever runs Terraform has to be able to read app registrations in Microsoft Entra ID. A
+member of the tenant can, and a pipeline's identity needs `Application.Read.All`.
 
 Copy that file and [splunk-server/vector.yaml](splunk-server/vector.yaml) to `/etc/vector`, with the
 certificate and its private key as `siembiosis.pfx`, which only Vector's user can read.
@@ -200,11 +212,12 @@ To filter events out or to split one into columns, change [splunk-event.kql](que
 | Variable | Default | Use |
 | --- | --- | --- |
 | `splunk_ip_addresses` | none | The addresses that may call the webhook. |
+| `test_server_enabled` | `false` | `true` when `02-splunk` is applied here. Its server's address may call the webhook too. |
 | `default_severity` | `Medium` | The severity of an incident whose alert does not give one. |
 | `splunk_server_ids` | none | The servers whose Azure Monitor Agent reads the events folder. |
-| `vector_identity` | none | The app registration Vector signs in as. |
+| `vector_identity` | none | The app registration Vector signs in as. `{}` is the one `03-to-splunk` made. |
 | `splunk_events_folder` | `/var/siembiosis/events` | The folder, as a full path. A Windows path works too. |
-| `short`, `loc`, `location` | `sym`, `uks`, `uksouth` | The names and the region. Keep them the same as in `01-platform`. |
+| `short`, `loc`, `location` | `sym`, `uks`, `uksouth` | The names and the region. Keep them the same in every stack: that is how the stacks find each other. |
 
 [The design](../../docs/design.md#splunk-to-sentinel) says how each route works, and what is still to
 prove.

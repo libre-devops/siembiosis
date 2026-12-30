@@ -60,6 +60,11 @@ run "one_hub_that_only_splunk_reads" {
     condition     = output.splunk_settings.event_hub_namespace == "${local.namespace_name}.servicebus.windows.net" && output.splunk_settings.consumer_group == "cgrp-splunk"
     error_message = "The Splunk team is handed the names they type in."
   }
+
+  assert {
+    condition     = local.app_name == "sp-sym-uks-default-splunk"
+    error_message = "04-to-sentinel looks for the app registration under this name, when Vector is to sign in as it."
+  }
 }
 
 run "nothing_optional_is_built_by_default" {
@@ -79,6 +84,12 @@ run "nothing_optional_is_built_by_default" {
   assert {
     condition     = output.defender_stream_target.storage_account_id == null
     error_message = "With no storage account, there is none to stream to."
+  }
+
+  # Nor does it need 02-splunk.
+  assert {
+    condition     = length(data.azurerm_virtual_network.test_server) == 0 && length(data.azurerm_subnet.test_server) == 0
+    error_message = "02-splunk's network is not looked for unless test_server_enabled says it is there."
   }
 }
 
@@ -124,6 +135,73 @@ run "a_private_endpoint_nothing_can_resolve_is_refused" {
   }
 
   expect_failures = [var.private_endpoint]
+}
+
+# 02-splunk's network is found by the names that stack gives it, so nobody copies an id across.
+run "the_test_server_gets_a_private_endpoint_in_its_own_network" {
+  command = plan
+
+  variables {
+    test_server_enabled = true
+  }
+
+  override_data {
+    target = data.azurerm_virtual_network.test_server
+    values = {
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-002/providers/Microsoft.Network/virtualNetworks/vnet-sym-uks-default-002"
+      location = "uksouth"
+    }
+  }
+
+  override_data {
+    target = data.azurerm_subnet.test_server
+    values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-002/providers/Microsoft.Network/virtualNetworks/vnet-sym-uks-default-002/subnets/snet-pep-vnet-sym-uks-default-002" }
+  }
+
+  assert {
+    condition     = data.azurerm_subnet.test_server[0].name == "snet-pep-vnet-sym-uks-default-002" && data.azurerm_subnet.test_server[0].virtual_network_name == "vnet-sym-uks-default-002" && data.azurerm_subnet.test_server[0].resource_group_name == "rg-sym-uks-default-002"
+    error_message = "The subnet is looked for under the names 02-splunk gives it."
+  }
+
+  assert {
+    condition     = local.private_endpoint.subnet_id == data.azurerm_subnet.test_server[0].id && local.private_endpoint.virtual_network_id == data.azurerm_virtual_network.test_server[0].id
+    error_message = "The endpoint goes in the subnet that was found, and its name resolves in the server's network."
+  }
+
+  assert {
+    condition     = length(module.private_endpoint) == 1 && length(module.private_dns_zone) == 1
+    error_message = "One private endpoint, and a zone linked to the server's network."
+  }
+}
+
+run "the_test_server_s_network_and_one_of_your_own_is_refused" {
+  command = plan
+
+  variables {
+    test_server_enabled = true
+    private_endpoint = {
+      subnet_id          = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-splunk/providers/Microsoft.Network/virtualNetworks/vnet-splunk/subnets/snet-private-endpoints"
+      virtual_network_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-splunk/providers/Microsoft.Network/virtualNetworks/vnet-splunk"
+    }
+  }
+
+  expect_failures = [var.test_server_enabled]
+}
+
+run "a_test_server_in_another_region_is_refused" {
+  command = plan
+
+  variables {
+    test_server_enabled = true
+    location            = "ukwest"
+  }
+
+  override_data {
+    target = data.azurerm_virtual_network.test_server
+    values = { location = "uksouth" }
+  }
+
+  expect_failures = [data.azurerm_virtual_network.test_server]
 }
 
 run "defender_can_stream_to_storage_instead" {

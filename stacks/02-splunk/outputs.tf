@@ -1,10 +1,10 @@
 output "egress_ip_address" {
-  description = "The public address the VM's traffic leaves from, for anything that keeps an allow list."
+  description = "The public address the VM's traffic leaves from, for anything that keeps an allow list. 04-to-sentinel finds it by name when its test_server_enabled is true."
   value       = module.public_ip.public_ip_addresses[local.public_ip_name]
 }
 
 output "private_endpoint_network" {
-  description = "The subnet and virtual network a private endpoint for Splunk goes in. 03-to-splunk takes this as its private_endpoint."
+  description = "The subnet and virtual network a private endpoint for Splunk goes in. 03-to-splunk finds them by name when its test_server_enabled is true."
   value = {
     subnet_id          = module.network.subnet_ids[local.endpoints_subnet_name]
     virtual_network_id = module.network.vnet_id

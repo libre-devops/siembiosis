@@ -1,6 +1,7 @@
 # Plans the alert route with every provider mocked: no Azure sign-in and nothing created.
 
 mock_provider "azapi" {}
+mock_provider "azuread" {}
 mock_provider "azurerm" {
   mock_data "azurerm_client_config" {
     defaults = {
@@ -90,6 +91,36 @@ run "nobody_may_call_until_splunk_s_addresses_are_given" {
   assert {
     condition     = length(local.callers) == 0
     error_message = "An empty list shuts out every caller but another Logic App."
+  }
+
+  assert {
+    condition     = length(data.azurerm_public_ip.test_server) == 0
+    error_message = "02-splunk's address is not looked for unless test_server_enabled says it is there."
+  }
+}
+
+# 02-splunk's address is found by the name that stack gives it, so nobody copies it across.
+run "the_test_server_may_call" {
+  command = plan
+
+  variables {
+    test_server_enabled = true
+    splunk_ip_addresses = ["203.0.113.10"]
+  }
+
+  override_data {
+    target = data.azurerm_public_ip.test_server
+    values = { ip_address = "198.51.100.20" }
+  }
+
+  assert {
+    condition     = data.azurerm_public_ip.test_server[0].name == "pip-sym-uks-default-002" && data.azurerm_public_ip.test_server[0].resource_group_name == "rg-sym-uks-default-002"
+    error_message = "The address is looked for under the names 02-splunk gives it."
+  }
+
+  assert {
+    condition     = local.callers == ["203.0.113.10/32", "198.51.100.20/32"]
+    error_message = "The test server's address joins the ones listed, as a range of one."
   }
 }
 
@@ -186,6 +217,11 @@ run "the_agent_is_given_a_folder_for_every_month" {
     condition     = length(module.vector_writes_events) == 0 && length(module.events_rule.data_collection_rule_association_ids) == 0
     error_message = "No server reads the rule and nobody may post to it until you say who."
   }
+
+  assert {
+    condition     = local.resource_group_name == "rg-sym-uks-default-004" && local.events_rule_name == "dcr-sym-uks-default-004"
+    error_message = "02-splunk makes the rule's id from these names, for the agent on its server."
+  }
 }
 
 run "a_folder_on_windows" {
@@ -259,11 +295,55 @@ run "vector_may_post_events_and_nothing_else" {
     error_message = "Vector's identity gets the one role on the one rule."
   }
 
+  assert {
+    condition     = length(data.azuread_service_principal.splunk) == 0 && local.vector_identity.object_id == "00000000-0000-0000-0000-000000000005" && output.vector_settings.client_id == "00000000-0000-0000-0000-000000000004"
+    error_message = "An app registration of your own is used as it is given, and 03-to-splunk's is not looked for."
+  }
+
   # Vector stops at a setting it cannot find.
   assert {
     condition     = toset(regexall("SECRET\\[siembiosis\\.([a-z_]+)\\]", file("splunk-server/vector.yaml"))[*][0]) == toset(keys(output.vector_settings))
     error_message = "The output holds each setting vector.yaml reads, and nothing it does not."
   }
+}
+
+# 03-to-splunk's app registration is found by the name that stack gives it, so nobody copies its ids across.
+run "vector_signs_in_as_the_app_registration_splunk_has" {
+  command = plan
+
+  variables {
+    vector_identity = {}
+  }
+
+  override_data {
+    target = data.azuread_service_principal.splunk
+    values = { client_id = "00000000-0000-0000-0000-000000000006", object_id = "00000000-0000-0000-0000-000000000007" }
+  }
+
+  assert {
+    condition     = data.azuread_service_principal.splunk[0].display_name == "sp-sym-uks-default-splunk"
+    error_message = "The app registration is looked for under the name 03-to-splunk gives it."
+  }
+
+  assert {
+    condition     = length(module.vector_writes_events) == 1 && local.vector_identity.object_id == "00000000-0000-0000-0000-000000000007"
+    error_message = "The one that was found gets the one role on the one rule."
+  }
+
+  assert {
+    condition     = output.vector_settings.client_id == "00000000-0000-0000-0000-000000000006" && output.vector_settings.certificate == "/etc/vector/siembiosis.pfx"
+    error_message = "Vector's settings name the app registration that was found, and where its certificate is kept."
+  }
+}
+
+run "half_an_app_registration_is_refused" {
+  command = plan
+
+  variables {
+    vector_identity = { client_id = "00000000-0000-0000-0000-000000000004" }
+  }
+
+  expect_failures = [var.vector_identity]
 }
 
 run "the_rule_fills_the_table_01_platform_makes" {

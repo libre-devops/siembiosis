@@ -105,19 +105,19 @@ module "sentinel_export" {
 module "private_dns_zone" {
   source  = "libre-devops/private-dns-zone/azurerm"
   version = "~> 5.2"
-  count   = var.private_endpoint != null && try(var.private_endpoint.private_dns_zone_id, null) == null ? 1 : 0
+  count   = local.private_endpoint != null && try(local.private_endpoint.private_dns_zone_id, null) == null ? 1 : 0
 
   resource_group_id = module.rg.ids[local.resource_group_name]
   tags              = module.tags.tags
 
   private_dns_zones  = { (local.private_dns_zone) = {} }
-  default_vnet_links = { (local.dns_link_name) = { virtual_network_id = var.private_endpoint.virtual_network_id } }
+  default_vnet_links = { (local.dns_link_name) = { virtual_network_id = local.private_endpoint.virtual_network_id } }
 }
 
 module "private_endpoint" {
   source  = "libre-devops/private-endpoint/azurerm"
   version = "~> 5.2"
-  count   = var.private_endpoint == null ? 0 : 1
+  count   = local.private_endpoint == null ? 0 : 1
 
   resource_group_id = module.rg.ids[local.resource_group_name]
   location          = var.location
@@ -125,13 +125,13 @@ module "private_endpoint" {
 
   private_endpoints = {
     event-hub = {
-      subnet_id = var.private_endpoint.subnet_id
+      subnet_id = local.private_endpoint.subnet_id
       private_service_connection = {
         private_connection_resource_id = module.event_hubs.namespace_ids[local.namespace_name]
         subresource_names              = ["namespace"]
       }
       private_dns_zone_group = {
-        private_dns_zone_ids = [coalesce(var.private_endpoint.private_dns_zone_id, one(module.private_dns_zone[*].private_dns_zone_ids[local.private_dns_zone]))]
+        private_dns_zone_ids = [coalesce(local.private_endpoint.private_dns_zone_id, one(module.private_dns_zone[*].private_dns_zone_ids[local.private_dns_zone]))]
       }
     }
   }

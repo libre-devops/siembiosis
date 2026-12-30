@@ -25,8 +25,8 @@ output "vector_settings" {
   description = "The settings file splunk-server/vector.yaml reads, for a server without Azure Arc. Null without vector_identity. None of it is secret."
   value = var.vector_identity == null ? null : {
     tenant_id               = data.azurerm_client_config.current.tenant_id
-    client_id               = var.vector_identity.client_id
-    certificate             = var.vector_identity.certificate
+    client_id               = local.vector_identity.client_id
+    certificate             = local.vector_identity.certificate
     logs_ingestion_endpoint = data.azurerm_monitor_data_collection_endpoint.alerts.logs_ingestion_endpoint
     events_rule             = module.events_rule.data_collection_rule_immutable_ids[local.events_rule_name]
     events_folder           = var.splunk_events_folder

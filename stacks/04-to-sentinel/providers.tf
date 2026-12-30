@@ -9,3 +9,7 @@ provider "azurerm" {
 }
 
 provider "azapi" {}
+
+# Used only to find the app registration 03-to-splunk made, when Vector is to sign in as it. A person
+# signed in to the tenant can read it. A pipeline's identity needs Application.Read.All.
+provider "azuread" {}

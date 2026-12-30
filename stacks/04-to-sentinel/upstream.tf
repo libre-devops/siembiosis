@@ -28,3 +28,19 @@ data "azurerm_monitor_data_collection_rule" "alerts" {
     }
   }
 }
+
+# What 02-splunk created, found by name: the public address its server's calls leave from.
+data "azurerm_public_ip" "test_server" {
+  count = var.test_server_enabled ? 1 : 0
+
+  name                = local.test_server_ip_name
+  resource_group_name = local.test_server_rg_name
+}
+
+# What 03-to-splunk created, found by name: the app registration Splunk signs in as. It is looked for
+# only when Vector is to sign in as it too.
+data "azuread_service_principal" "splunk" {
+  count = var.vector_identity != null && try(var.vector_identity.object_id, null) == null ? 1 : 0
+
+  display_name = local.splunk_app_name
+}
