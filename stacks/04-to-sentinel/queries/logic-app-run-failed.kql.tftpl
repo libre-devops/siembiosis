@@ -3,12 +3,17 @@
 // Logic App did, where Sentinel's own change stands.
 //
 // The empty datatable gives the query its columns while no Logic App has logged to the workspace yet.
-// It looks back further than it runs, and takes what arrived since the last run, so that a late log is
-// neither missed nor counted twice.
+//
+// The rule looks back further than its schedule and takes the logs that arrived in the fifteen minutes
+// up to the end of the period it queries, so that a late log is neither missed nor counted twice.
+// Microsoft Sentinel runs a scheduled rule five minutes after that period ends, and now() in the query
+// is the end of the period, not the time of the run. The upper bound leaves a log that arrives in those
+// five minutes to the next run. Without it both runs report the log, and one failure raises two
+// incidents.
 let LogicAppRuns = union isfuzzy=true
     (datatable (TimeGenerated: datetime, ResourceProvider: string, OperationName: string, status_s: string, resource_workflowName_s: string, resource_runId_s: string, error_code_s: string, correlation_clientTrackingId_s: string) []),
     (AzureDiagnostics
-    | where ingestion_time() > ago(15m)
+    | where ingestion_time() > ago(15m) and ingestion_time() <= now()
     | where ResourceProvider == "MICROSOFT.LOGIC" and Category == "WorkflowRuntime");
 LogicAppRuns
 | where OperationName has "workflowRunCompleted"

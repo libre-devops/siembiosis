@@ -372,7 +372,7 @@ run once. Open the failed run in the Logic App's run history to find the cause.
   workspace is connected, and `Azure Sentinel` where it is not.
 - While Azure is busy or unreachable, the Logic App retries the write of an alert for about an hour and
   a half. When Azure rejects the write, the run fails immediately. In both cases
-  `Splunk alert not written` raises an incident within about 20 minutes.
+  `Splunk alert not written` raises an incident within about 25 minutes.
 - Splunk sends an alert once. If Splunk cannot reach the Logic App at all, nothing in Azure records the
   attempt: search Splunk's `_internal` index for `sendmodalert` errors.
 
@@ -392,7 +392,7 @@ run once. Open the failed run in the Logic App's run history to find the cause.
   every other property are not sent.
 - The Logic App reads the incident and then writes it. If the incident changes in Sentinel between the
   two, Sentinel rejects the write, the run fails, and `Splunk incident change not made` raises an
-  incident within about 20 minutes. Splunk sends the change again twenty minutes after the first
+  incident within about 25 minutes. Splunk sends the change again twenty minutes after the first
   attempt, and it is then compared with the incident's values at that time.
 - Splunk's webhook action does not wait for a response, so Splunk never sees a run fail. Splunk learns
   that a change was applied from the incident data Sentinel sends back, and abandons a change that has

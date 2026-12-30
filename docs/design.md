@@ -337,7 +337,7 @@ The design was deployed and exercised in Azure in December 2026. `./ldo-siem pro
 | A change to a Sentinel incident, to Splunk's lookup | 5 to 7 minutes |
 | A change requested in Splunk, to the incident in Sentinel | 1 to 5 minutes |
 | That change, back in Splunk's lookup as `done` | A further 3 minutes |
-| A failed Logic App run, to its incident | 7 to 17 minutes |
+| A failed Logic App run, to its incident | Within 25 minutes |
 
 ### Resilience
 
