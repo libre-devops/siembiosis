@@ -135,26 +135,40 @@ Each direction could have gone the other way round. Neither does, because both n
 
 ### Sync
 
-Sync is not built. Both directions copy: an incident that Sentinel closes stays open in Splunk's eyes
-only until the add-on reads it again, and nothing Splunk does to it goes back. What sync has to be is
-settled this far:
+One SIEM leads and the other follows. The leader's state of an incident is copied to the follower, and a
+change made on the follower stays there. Microsoft Sentinel leads and Splunk follows. Both ways is an
+option, and never the default.
 
-- **One SIEM leads and the other follows**, and that is the default. The leader's state of an incident
-  is copied to the follower. A change made on the follower stays there.
-- **Both ways is an option**, and never the default. A change on either side is copied to the other,
-  which needs a rule for two changes to one incident at once.
-- **It keeps to the rule above.** Splunk's side opens every connection, whichever SIEM leads.
+What is kept in step is an incident's status, the reason it was closed with, its severity and its owner.
+Comments are not.
 
-Half of it is there already. The incidents route reads an incident again each time Microsoft changes it,
-because the add-on keeps the time of the last change it has read, so Splunk holds the leader's state when
-Microsoft leads. The other half would be a push from Splunk. The add-on ships an alert action for it,
-Defender Update Incident via Graph API, which has not been tried here.
+**Sentinel to Splunk is built.** Most of it was there: Sentinel writes a row to `SecurityIncident` each
+time an incident changes, the data export rule sends the row to the hub, and Splunk's add-on indexes it.
+The app [siembiosis_incidents](../stacks/03-to-splunk/README.md#incidents-kept-in-step) adds the rest.
+Every five minutes a search reads the rows Splunk indexed in the last day, and writes each incident's
+newest state to a lookup of the same name, which any search or dashboard reads. It opens no connection:
+nothing more is asked of Microsoft, and nothing is sent to it.
+
+- **The lookup is Splunk's incident.** Splunk has none of its own without Splunk Enterprise Security.
+  Enterprise Security's own findings are not written yet.
+- **An older row never undoes a newer state.** A row is left out when the lookup holds a later change,
+  so rows may arrive late, twice or out of order.
+- **A stopped Splunk catches up by itself.** A day of rows is read each time, and the hub keeps what
+  Splunk has not read for `event_hub_retention_days`.
+- **The key is the SIEM, the workspace and the incident's id there,** so two workspaces never meet in
+  the lookup, and neither would a third SIEM.
+- **It needs `SecurityIncident` among `sentinel_tables`.** Microsoft Graph is not read for this: it
+  holds a workspace's incidents only where the workspace is connected to the Defender portal, and the
+  table has them either way.
+
+**Splunk leading, and both ways, are not built.** Either is a push from Splunk: a change made to the
+lookup, sent through a webhook to something at Microsoft that may change an incident. That keeps to the
+rule above, since Splunk's side still opens the connection. The add-on ships an alert action that could
+carry it, Defender Update Incident via Graph API, which has not been tried here.
 [Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/security-incident-update) asks for
 `SecurityIncident.ReadWrite.All` to change an incident, and the app registration has
-`SecurityIncident.Read.All` and no more.
-
-Still open: which SIEM leads by default, which fields are kept in step, and what holds an incident on
-Splunk's side without Splunk Enterprise Security.
+`SecurityIncident.Read.All` and no more. Both ways also needs a rule for two changes to one incident at
+once.
 
 ## Signing in
 

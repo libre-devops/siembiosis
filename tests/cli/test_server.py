@@ -34,7 +34,10 @@ class Upload(support.Estate):
         patch = unittest.mock.patch.object(server, "PAUSE_SECONDS", 0)
         patch.start()
         self.addCleanup(patch.stop)
-        self.ldo_siem("set", "direction", "pull")  # no app for events, unless a test asks for one
+        # No app of this repository's, unless a test asks for them.
+        self.apps = unittest.mock.patch.object(server, "apps", lambda workspace: [])
+        self.apps.start()
+        self.addCleanup(self.apps.stop)
         self.addon = self.folder / "addon_100.spl"
         self.addon.write_bytes(b"an add-on")
 
@@ -92,11 +95,19 @@ class Upload(support.Estate):
         self.assertIn("Nothing to upload", self.ldo_siem("server", "upload", azure=played))
         self.assertEqual(played.asked, [])
 
-    def test_the_app_for_events_is_packed_and_sent_where_events_go_to_sentinel(self):
-        self.ldo_siem("unset", "direction")
-        played = azure()
-        self.ldo_siem("server", "upload", azure=played)
-        self.assertEqual(uploads(played), [("splunk", "addon_100.spl"), ("splunk", "siembiosis_events.tgz")])
+    def test_each_app_is_packed_and_sent_where_its_direction_is_taken(self):
+        self.apps.stop()
+        self.addCleanup(self.apps.start)
+        for way, sent in (
+            ("both", ["siembiosis_events.tgz", "siembiosis_incidents.tgz"]),
+            # Events go out and incidents come in, so each direction takes the one app.
+            ("push", ["siembiosis_events.tgz"]),
+            ("pull", ["siembiosis_incidents.tgz"]),
+        ):
+            self.ldo_siem("set", "direction", way)
+            played = azure()
+            self.ldo_siem("server", "upload", azure=played)
+            self.assertEqual(uploads(played), [("splunk", "addon_100.spl"), *(("splunk", name) for name in sent)])
 
     def test_an_account_that_refuses_this_machine_says_what_lets_it_through(self):
         refused = support.Refuse("The request may be blocked by network rules of storage account. ErrorCode:AuthorizationFailure")
@@ -110,8 +121,8 @@ class Upload(support.Estate):
         self.assertEqual(len([command for command in played.asked if "storage" in command]), 1)
 
 
-class Packed(unittest.TestCase):
-    """The app for events, as the .tgz Splunk installs."""
+class Packed(support.Estate):
+    """An app, as the .tgz Splunk installs."""
 
     APP = estate.STACKS.joinpath(*server.EVENTS_APP)
 
@@ -125,6 +136,22 @@ class Packed(unittest.TestCase):
         self.assertIn("siembiosis_events/default/app.conf", [member.name for member in members])
         self.assertEqual({(member.uid, member.gid, member.mtime, member.uname) for member in members}, {(0, 0, 0, "")})
         self.assertFalse([member.name for member in members if "__pycache__" in member.name])
+
+    def test_the_app_for_incidents_reads_the_index_the_environment_keeps(self):
+        incidents = estate.STACKS.joinpath(*server.INCIDENTS_APP)
+        # With nothing kept the app is sent as it is, and reads main.
+        self.assertEqual(dict(server.apps("dev"))[incidents], None)
+        self.ldo_siem("set", "splunk_index", "security")
+        more = dict(server.apps("dev"))[incidents]
+        with tarfile.open(fileobj=io.BytesIO(server.packed(incidents, more)), mode="r:gz") as pack:
+            members = pack.getmembers()
+            said = pack.extractfile("siembiosis_incidents/local/macros.conf").read().decode()
+        self.assertEqual(said, '[siembiosis_incidents_source]\ndefinition = index=security sourcetype=mscs:azure:eventhub "SecurityIncident"\n')
+        # What is added is packed as the rest is: a folder for it, and nobody in particular owns it.
+        added = {member.name: member for member in members}
+        self.assertTrue(added["siembiosis_incidents/local"].isdir())
+        self.assertEqual({(member.uid, member.gid, member.mtime, member.uname, member.mode & 0o777) for member in members if "local" in member.name}, {(0, 0, 0, "", 0o755), (0, 0, 0, "", 0o644)})
+        self.assertEqual(server.packed(incidents, more), server.packed(incidents, more))
 
 
 class Address(support.Estate):

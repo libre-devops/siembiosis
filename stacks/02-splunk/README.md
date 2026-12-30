@@ -97,6 +97,13 @@ it to the `splunk` container too:
 tar -czf siembiosis_events.tgz -C stacks/04-to-sentinel/splunk-server siembiosis_events
 ```
 
+To keep Sentinel's incidents in step in Splunk, do the same with the app from
+[03-to-splunk](../03-to-splunk/README.md#incidents-kept-in-step):
+
+```sh
+tar -czf siembiosis_incidents.tgz -C stacks/03-to-splunk/splunk-server siembiosis_incidents
+```
+
 **3. Start Splunk and Defender.** `accept_splunk_terms` says that you accept
 [Splunk's General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html).
 

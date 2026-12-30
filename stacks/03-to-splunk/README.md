@@ -86,6 +86,48 @@ keeps the default sourcetype, `mscs:azure:eventhub`.
 To stop Defender's stream, run `./ldo-siem stream remove`. Do that before you destroy the stack:
 Defender keeps the setting when its hub is gone.
 
+## Incidents kept in step
+
+Splunk follows what Microsoft Sentinel says of each incident. With `SecurityIncident` among
+`sentinel_tables`, Sentinel's every change to an incident reaches Splunk as a row from `evh-sentinel`.
+The app in [splunk-server/siembiosis_incidents](splunk-server/siembiosis_incidents/default) keeps each
+incident's newest state in a lookup, so a close, a new severity or a new owner in Sentinel shows in
+Splunk a few minutes later:
+
+```
+| inputlookup siembiosis_incidents
+```
+
+| Field | What it holds |
+| --- | --- |
+| `siem`, `workspace`, `incident` | Where the incident is: `sentinel`, the workspace's name, and the incident's id there. Together they are the key |
+| `number`, `title`, `url` | What Sentinel calls it, and where to open it |
+| `status` | `New`, `Active` or `Closed` |
+| `classification`, `classification_reason` | Why it was closed, such as `BenignPositive` and `SuspiciousButExpected`. Empty until it is |
+| `severity` | `Informational`, `Low`, `Medium` or `High` |
+| `owner`, `owner_name` | Who it is assigned to, by sign-in name in lower case, and by name. Empty when nobody is |
+| `created`, `modified`, `modified_by` | When Sentinel made it, when it last changed, and who or what changed it |
+| `provider_incident` | Its number in the Defender portal, where the workspace is connected to it. It matches `id` in what the Splunk Add-on for Microsoft Security reads from Microsoft Graph |
+
+`ldo-siem apply all` and `ldo-siem server upload` install the app on the test server. On a Splunk of your
+own, the Splunk team packs the folder and installs it on the search head that has the add-on's index:
+
+```sh
+tar -czf siembiosis_incidents.tgz -C stacks/03-to-splunk/splunk-server siembiosis_incidents
+```
+
+- The search **SIEMbiosis: keep incidents in step** runs every five minutes, reads the rows Splunk indexed
+  in the last day, and writes what is newer than the lookup holds.
+- The search **SIEMbiosis: read every incident again** fills the lookup from everything in the index. Run
+  it by hand once, after the app is installed.
+- The rows are read from the index `main`. If the input writes to another, say so in the app's
+  `local/macros.conf`, in the macro `siembiosis_incidents_source`. On the test server `ldo-siem` writes
+  that for you from `splunk_index`.
+
+Sentinel leads and Splunk follows: a change made to the lookup stays in Splunk, and the next change in
+Sentinel writes over it. [Sync](../../docs/design.md#sync) says what is not built.
+`./ldo-siem prove sync` shows it working on the test server.
+
 ## A new certificate
 
 A certificate expires, and the app registration holds two so that changing one has no gap. Splunk can

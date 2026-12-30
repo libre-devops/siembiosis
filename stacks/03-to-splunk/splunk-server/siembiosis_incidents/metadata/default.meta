@@ -1,0 +1,12 @@
+# Anyone may read the lookup, from any app. Only an admin changes what is here.
+[]
+access = read : [ * ], write : [ admin, sc_admin ]
+
+[collections]
+export = system
+
+[transforms]
+export = system
+
+[macros]
+export = system
