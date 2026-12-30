@@ -73,6 +73,8 @@ asked to do, and what changes in a private network.
 | [05-observability](stacks/05-observability/README.md) | Alerts that email you when a route goes quiet, or Splunk's certificate is about to expire |
 | [06-splunk-addons](stacks/06-splunk-addons/README.md) | The add-ons on the test server, set up through a Bastion that is there only while it runs. Leave it out if you have Splunk |
 
+![Six stacks in the order an apply takes them: 01-platform, 02-splunk, 03-to-splunk, 04-to-sentinel, 05-observability and 06-splunk-addons. The direction setting takes some of them: pull leaves out 04-to-sentinel, push leaves out 03-to-splunk and 06-splunk-addons, and both takes every stack. Sync, a push into Splunk and a pull by Sentinel are not built.](docs/diagrams/export/siembiosis-Stacks.svg)
+
 A stack finds what another one built by its name, so no id or address is copied from one to the next. Keep
 `short`, `loc` and the workspace the same in each.
 

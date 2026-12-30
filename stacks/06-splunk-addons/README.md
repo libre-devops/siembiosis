@@ -8,6 +8,8 @@ Splunk. Leave this stack out if you have Splunk of your own, and use
 Nothing can reach that server from outside. So each apply puts a Bastion in its network, runs an
 Ansible role through it, and takes the Bastion away again.
 
+![One apply in six steps. 02-splunk builds the server and Splunk starts in it. The server makes its own certificate, and the public half goes to the app registration. 06-splunk-addons opens a Bastion in the subnet kept for one. The Ansible role signs in through it with Entra ID and sets the add-ons up. The add-ons sign in to Microsoft and start to pull from Microsoft Graph and the Event Hubs. The Bastion is removed once the role has run.](../../docs/diagrams/export/siembiosis-Test-server.svg)
+
 > [!NOTE]
 > The stack has been planned and tested with mocked providers. The role it runs has set up the add-ons
 > on the test server, run there by hand. The stack itself has not run in Azure yet.

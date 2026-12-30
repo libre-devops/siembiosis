@@ -13,8 +13,10 @@ Most of this has run: see [Proven so far](#proven-so-far) and [Still to prove](#
 
 ![The five routes, and what carries each one](diagrams/export/siembiosis-Routes.svg)
 
-The drawing is [docs/diagrams/siembiosis.drawio](diagrams/siembiosis.drawio). Edit it in draw.io, then run
-`just diagrams`.
+The drawings are the pages of [docs/diagrams/siembiosis.drawio](diagrams/siembiosis.drawio): the routes
+here, the connections under [Push, pull and sync](#push-pull-and-sync), the stacks in the
+[README](../README.md#stacks), and the test server in
+[06-splunk-addons](../stacks/06-splunk-addons/README.md). Edit them in draw.io, then run `just diagrams`.
 
 ## Microsoft to Splunk
 
@@ -87,6 +89,8 @@ Every route is a pull or a push, and none is both. The words mean one thing thro
 **Splunk's side opens every connection between the two.** It pulls from Microsoft and it pushes to
 Microsoft. Nothing at Microsoft calls into Splunk, so Splunk's network needs a way out over TLS and no
 way in.
+
+![Five connections, each opened from Splunk's network. Splunk's add-ons pull incidents from Microsoft Graph, raw Defender events from an Event Hub and Sentinel tables from Event Hubs. Splunk's webhook pushes alerts to a Logic App, and the sender on its server pushes events to a data collection endpoint. Inside Microsoft's cloud, Defender and the data export rule write to the hubs, and the Logic App and the endpoint write to Sentinel's tables. Nothing calls into Splunk's network.](diagrams/export/siembiosis-Connections.svg)
 
 | Route | Model | Who opens the connection | To what | Port | It signs in with |
 | --- | --- | --- | --- | --- | --- |
