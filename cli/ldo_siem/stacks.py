@@ -10,11 +10,19 @@ the remote state, as the libre-devops/terraform-azure action does in a pipeline.
 that module, the Azure CLI signed in, and TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT and
 TFSTATE_BLOB_CONTAINER saying where the state is kept. An apply shows its plan and then applies it
 without a second question.
+
+Where 02-splunk's server is in use, `apply all` stops once between the stacks: when the server is built
+it asks it for its certificate and keeps that, so the stacks after it give it to Microsoft and set
+Splunk's add-ons up with it. A server that is built again makes a new certificate, and this is what
+carries it on.
 """
 
 from ldo_siem import estate, settings
 
 RUNNER = estate.REPOSITORY / "scripts" / "Invoke-Stack.ps1"
+
+# The stack that builds the test server, which makes its own certificate on its first boot.
+SERVER = "02-splunk"
 
 OPERATIONS = {
     "plan": "plan a stack, or all of them in order, against the remote state",
@@ -38,12 +46,34 @@ def named(stack):
     raise SystemExit(f"There is no stack {stack}. The stacks are: {', '.join(built())}.")
 
 
-def operate(workspace, operation, stack="all"):
-    """One Terraform operation over a stack or all of them. What it returns is how the run ended."""
+def run(workspace, operation, folders):
+    """One Terraform operation over all, a stack's folder, or several with commas between them."""
     return settings.run_with(
         workspace,
-        ["pwsh", "-NoProfile", "-File", str(RUNNER), "-Operation", operation, "-Stack", named(stack), "-Workspace", workspace],
+        ["pwsh", "-NoProfile", "-File", str(RUNNER), "-Operation", operation, "-Stack", folders, "-Workspace", workspace],
     )
+
+
+def operate(workspace, operation, stack="all"):
+    """One Terraform operation over a stack or all of them. What it returns is how the run ended."""
+    chosen = named(stack)
+    if operation == "apply" and chosen == "all" and SERVER in built() and estate.setting(workspace, "test_server_enabled") == "true":
+        return apply_around_the_certificate(workspace)
+    return run(workspace, operation, chosen)
+
+
+def apply_around_the_certificate(workspace):
+    """Apply every stack, keeping the test server's certificate once the server is there to ask."""
+    # certificate applies stacks itself, so it is not looked for until one is needed.
+    from ldo_siem import certificate
+
+    folders = built()
+    after = folders.index(SERVER) + 1
+    ended = run(workspace, "apply", ",".join(folders[:after]))
+    if ended:
+        return ended
+    print(certificate.follow(workspace), flush=True)
+    return run(workspace, "apply", ",".join(folders[after:])) if folders[after:] else 0
 
 
 def register(commands, shared):

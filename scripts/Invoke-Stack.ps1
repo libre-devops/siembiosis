@@ -16,8 +16,9 @@
     second question.
 
 .PARAMETER Stack
-    all, or one stack by its folder's name, with or without the number (platform or 01-platform). all
-    takes every folder that holds Terraform, in order, and in reverse for a destroy.
+    all, or one stack by its folder's name, with or without the number (platform or 01-platform), or
+    several with commas between them. all takes every folder that holds Terraform. Whatever is chosen is
+    taken in the folders' order, and in reverse for a destroy.
 
 .PARAMETER Workspace
     The environment, which is the Terraform workspace: dev, tst, uat, ppd or prd.
@@ -60,10 +61,14 @@ $stacksRoot = Join-Path $repoRoot 'stacks'
 $built = @(Get-ChildItem -Path $stacksRoot -Directory |
         Where-Object { Test-Path -Path (Join-Path $_.FullName '*.tf') } |
         Sort-Object -Property Name)
+$wanted = @($Stack -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $chosen = @(if ($Stack -eq 'all') { $built }
-    else { $built | Where-Object { $_.Name -eq $Stack -or ($_.Name -replace '^\d+-', '') -eq $Stack } })
-if ($chosen.Count -eq 0) {
-    throw "There is no stack $Stack to $Operation. The stacks that hold Terraform are: $($built.Name -join ', ')."
+    else { $built | Where-Object { $_.Name -in $wanted -or ($_.Name -replace '^\d+-', '') -in $wanted } })
+$missing = @(if ($Stack -ne 'all') {
+        $wanted | Where-Object { $name = $_; -not ($built | Where-Object { $_.Name -eq $name -or ($_.Name -replace '^\d+-', '') -eq $name }) }
+    })
+if ($chosen.Count -eq 0 -or $missing.Count -gt 0) {
+    throw "There is no stack $(if ($missing) { $missing -join ', ' } else { $Stack }) to $Operation. The stacks that hold Terraform are: $($built.Name -join ', ')."
 }
 
 # A later stack reads an earlier one, so a destroy goes the other way round.
