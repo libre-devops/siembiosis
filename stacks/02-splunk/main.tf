@@ -1,6 +1,7 @@
 # A Splunk server to prove the routes against, in a network of its own. Nothing on the internet can
-# reach it: the VM has no public address and the security group lets nothing in. It goes out through a
-# NAT gateway, as a server on your own premises goes out through a proxy.
+# reach it: the VM has no public address, and the security group lets in SSH from one subnet alone,
+# which is kept for a Bastion and is empty until 06-splunk-addons puts one there for the length of an
+# apply. It goes out through a NAT gateway, as a server on your own premises goes out through a proxy.
 data "azurerm_client_config" "current" {}
 
 module "tags" {
@@ -35,15 +36,17 @@ module "network" {
   tags              = module.tags.tags
 
   vnet_name     = local.vnet_name
-  address_space = [var.address_space]
+  address_space = [var.address_space, var.bastion_address_space]
   subnets = {
     (local.vm_subnet_name)        = { address_prefixes = [local.vm_subnet_prefix] }
     (local.endpoints_subnet_name) = { address_prefixes = [local.endpoints_subnet_prefix] }
+    (local.bastion_subnet_name)   = { address_prefixes = [var.bastion_address_space] }
   }
 }
 
-# The module denies everything inbound. The one rule here lets the VM reach the private endpoints:
-# 443 for the vault, storage and Event Hubs, and 5671 for Event Hubs' own protocol.
+# The module denies everything inbound. The first rule here lets the VM reach the private endpoints:
+# 443 for the vault, storage and Event Hubs, and 5671 for Event Hubs' own protocol. The second lets a
+# Bastion in the subnet kept for one reach the VM's SSH port, and nothing else does.
 module "nsg" {
   source  = "libre-devops/nsg/azurerm"
   version = "~> 5.3"
@@ -65,6 +68,17 @@ module "nsg" {
       destination_port_ranges    = ["443", "5671"]
       source_address_prefix      = local.vm_subnet_prefix
       destination_address_prefix = local.endpoints_subnet_prefix
+    }
+    AllowBastionSshInbound = {
+      priority                   = 210
+      direction                  = "Inbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      description                = "SSH from the Bastion subnet to the Splunk server."
+      source_port_range          = "*"
+      destination_port_range     = "22"
+      source_address_prefix      = var.bastion_address_space
+      destination_address_prefix = local.vm_subnet_prefix
     }
   }
 
@@ -240,7 +254,8 @@ module "password" {
   depends_on = [time_sleep.vault_role]
 }
 
-# A Linux VM must have an SSH key. Nothing can open a connection to use it, so it stays in the vault.
+# A Linux VM must have an SSH key. Nobody signs in with it, so it stays in the vault: whoever comes
+# through a Bastion signs in as themselves, with Microsoft Entra ID.
 module "ssh_key" {
   source  = "libre-devops/ssh-key/azurerm"
   version = "~> 5.1"
@@ -284,6 +299,28 @@ module "vm" {
 
   # The first boot installs Docker, so the way out has to be there, and the security group with it.
   depends_on = [module.nat_gateway, module.nsg]
+}
+
+# The server restarts once, a minute after it is built, onto the kernel Splunk needs. An extension that
+# is being installed when it does is left half done, so the next one waits until the server is back.
+resource "time_sleep" "restart" {
+  create_duration = "180s"
+
+  # A server that is built again restarts again.
+  triggers = { vm = module.vm.ids[local.vm_name] }
+
+  depends_on = [module.vm]
+}
+
+# Sign-in to the server with Microsoft Entra ID, for whoever holds Virtual Machine Administrator Login
+# on it. Nobody holds it for long: 06-splunk-addons gives it to whoever applies that stack, and takes
+# it away again when its role has run.
+module "entra_login" {
+  source  = "libre-devops/vm-entra-login/azurerm"
+  version = "~> 5.0"
+
+  tags                      = module.tags.tags
+  linux_virtual_machine_ids = { (local.vm_name) = time_sleep.restart.triggers.vm }
 }
 
 # Defender for Servers Plan 1 on this VM alone, whatever the rest of the subscription has. The module's

@@ -35,6 +35,17 @@ variable "azure_monitor_agent_enabled" {
   nullable    = false
 }
 
+variable "bastion_address_space" {
+  description = "A second address range for the virtual network, for the subnet a Bastion goes in. The subnet is empty, and costs nothing, until 06-splunk-addons is applied: that stack puts a Bastion there for as long as it takes to set Splunk's add-ons up."
+  type        = string
+  default     = "10.60.1.0/26"
+
+  validation {
+    condition     = can(cidrhost(var.bastion_address_space, 0)) && try(tonumber(split("/", var.bastion_address_space)[1]) <= 26, false)
+    error_message = "bastion_address_space must be an IPv4 range of /26 or larger, such as 10.60.1.0/26: Azure asks that much of a Bastion's subnet."
+  }
+}
+
 variable "cost_centre" {
   description = "Cost centre, for the tag module."
   type        = string

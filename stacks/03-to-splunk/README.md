@@ -64,7 +64,10 @@ Once the hubs are closed to the internet, run it from the network with the priva
 
 **4. Give the Splunk team** the `splunk_settings` output. In the Splunk Add-on for Microsoft Security
 they add an account with their certificate, a Microsoft 365 Defender Incidents input, and a Microsoft
-Defender Event Hub input.
+Defender Event Hub input. The Ansible role
+[`libre_devops.splunk_microsoft_addons`](https://github.com/libre-devops/ansible-role-splunk-microsoft-addons)
+does all three from those settings, with no visit to Splunk Web. For the test server,
+[06-splunk-addons](../06-splunk-addons/README.md) runs it for you.
 
 **5. Send Sentinel tables too**, if you want them. This needs [01-platform](../01-platform/README.md),
 in the same region.

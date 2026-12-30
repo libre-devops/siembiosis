@@ -22,6 +22,8 @@ import xml.etree.ElementTree as ElementTree
 SETTINGS = pathlib.Path("/etc/siembiosis/settings.json")
 FILES = pathlib.Path("/opt/siembiosis")
 SPLUNK_ENVIRONMENT = pathlib.Path("/run/siembiosis/splunk.env")
+# The administrator's password and nothing else, for whoever sets Splunk up on this server as root.
+SPLUNK_PASSWORD = pathlib.Path("/run/siembiosis/splunk.password")
 
 # Where splunk.service mounts the splunk folder inside the container.
 IN_CONTAINER = "/tmp/siembiosis"
@@ -121,6 +123,8 @@ def main(arguments):
         password = json.loads(get(secret, {"Authorization": f"Bearer {token('https://vault.azure.net')}"}))["value"]
         with open(SPLUNK_ENVIRONMENT, "w", encoding="utf-8", opener=root_only) as file:
             file.write(splunk_environment(names, password))
+        with open(SPLUNK_PASSWORD, "w", encoding="utf-8", opener=root_only) as file:
+            file.write(password + "\n")
 
 
 if __name__ == "__main__":

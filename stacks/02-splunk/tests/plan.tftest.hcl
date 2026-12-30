@@ -24,14 +24,20 @@ run "nothing_can_reach_the_server" {
   command = plan
 
   assert {
-    condition = alltrue([
-      for name, rule in module.nsg.security_rules : (
-        name == "AllowSplunkToPrivateEndpointsInbound"
-        && rule.source_address_prefix == local.vm_subnet_prefix
-        && rule.destination_address_prefix == local.endpoints_subnet_prefix
-      ) if rule.direction == "Inbound" && rule.access == "Allow"
-    ])
-    error_message = "The only way in that the security group allows is the VM's own to the private endpoints."
+    condition = {
+      for name, rule in module.nsg.security_rules :
+      name => "${rule.source_address_prefix} to ${rule.destination_address_prefix}, ${join(" ", compact(concat([rule.destination_port_range], tolist(coalesce(rule.destination_port_ranges, [])))))}"
+      if rule.direction == "Inbound" && rule.access == "Allow"
+      } == {
+      AllowSplunkToPrivateEndpointsInbound = "10.60.0.0/25 to 10.60.0.128/25, 443 5671"
+      AllowBastionSshInbound               = "10.60.1.0/26 to 10.60.0.0/25, 22"
+    }
+    error_message = "The security group allows two ways in and no more: the VM's own to the private endpoints, and SSH to the VM from the subnet kept for a Bastion."
+  }
+
+  assert {
+    condition     = module.network.subnet_address_prefixes["AzureBastionSubnet"] == tolist(["10.60.1.0/26"]) && !contains(keys(module.nsg.subnet_association_ids), "AzureBastionSubnet")
+    error_message = "A Bastion's subnet has the name Azure asks for and a range of its own, and Azure's own rules for it, not this security group."
   }
 
   assert {
@@ -50,7 +56,34 @@ run "nothing_can_reach_the_server" {
   }
 }
 
-# 03-to-splunk and 04-to-sentinel find this server by these names. Change one here and it changes there.
+# Whoever comes through a Bastion signs in as themselves. The extension waits for the server's one
+# restart, which would otherwise catch it half installed.
+run "sign_in_to_the_server_is_with_entra_id" {
+  command = plan
+
+  assert {
+    condition     = keys(module.entra_login.linux_extension_ids) == [local.vm_name]
+    error_message = "The server takes sign-in with Microsoft Entra ID."
+  }
+
+  assert {
+    condition     = time_sleep.restart.create_duration == "180s"
+    error_message = "The extension is installed three minutes after the server is built, once it has restarted."
+  }
+}
+
+run "a_bastion_subnet_smaller_than_azure_allows_is_refused" {
+  command = plan
+
+  variables {
+    bastion_address_space = "10.60.1.0/27"
+  }
+
+  expect_failures = [var.bastion_address_space]
+}
+
+# 03-to-splunk, 04-to-sentinel and 06-splunk-addons find this server by these names. Change one here and
+# it changes there.
 run "the_later_stacks_find_the_server_by_name" {
   command = plan
 
@@ -62,6 +95,11 @@ run "the_later_stacks_find_the_server_by_name" {
   assert {
     condition     = local.public_ip_name == "pip-sym-uks-default-002"
     error_message = "04-to-sentinel looks for the address the server calls from under this name."
+  }
+
+  assert {
+    condition     = local.vm_name == "vm-app-sym-uks-default-002" && local.bastion_subnet_name == "AzureBastionSubnet"
+    error_message = "06-splunk-addons looks for the server and the subnet for a Bastion under these names."
   }
 }
 

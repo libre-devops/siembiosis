@@ -39,7 +39,7 @@ class Kept(support.Estate):
         self.ldo_siem("set", "test_server_enabled", "true")
         self.ldo_siem("set", "splunk_certificate", "-----BEGIN CERTIFICATE-----\n" + "A" * 2000)
         shown = self.ldo_siem("settings").splitlines()
-        self.assertEqual(shown[1], "test_server_enabled (03, 04): true")
+        self.assertEqual(shown[1], "test_server_enabled (03, 04, 06): true")
         self.assertRegex(shown[0], r"^splunk_certificate \(03, 05\): -----BEGIN CERTIFICATE----- A+\.\.\. \(2,028 characters\)$")
 
     def test_a_setting_is_taken_away(self):
