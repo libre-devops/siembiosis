@@ -214,11 +214,28 @@ Defender product, and nothing was streamed. Splunk ran on a Developer licence.
   `prove events`, `certificate rotate` and `list`, `webhook show` and `rotate`, and `hub read` on the
   Splunk server. Once `webhook rotate` had made a new address, the old one got a 401.
 - **Azure took every rule in 05-observability,** the certificate's included, whose query reads no table.
+- **Splunk's add-ons signed in with the certificate.** The Splunk Add-on for Microsoft Security 5.1.0 and
+  the Splunk Add-on for Microsoft Cloud Services 6.3.5 each took the certificate and its key as one PEM
+  file, and their accounts and inputs were made through the add-ons' own REST handlers, with no visit to
+  Splunk Web. Both incidents were then in Splunk's index twice over: from Microsoft Graph as
+  `ms365:defender:incident`, with their alerts as `ms365:defender:incident:alerts`, and from the hub as
+  `mscs:azure:eventhub`, two rows of `SecurityIncident` and three of `SecurityAlert`. The input for
+  Defender's hub connected and found it empty.
+- **The rule against loops held, with an incident as the add-on hands it to Splunk.** A scheduled search
+  in Splunk found the first incident among what the add-on had brought in, and Splunk's webhook action
+  sent it back as an alert. The row was in `SplunkAlerts_CL` with the incident's name and its address in
+  Defender, and twelve minutes later Sentinel had raised nothing from it. The two real alerts had become
+  incidents within four.
+- **Splunk's key value store did not start on Linux 7.0,** which Ubuntu 24.04 on Azure now ships. It is
+  MongoDB 8.0, which [refuses Linux 6.19 and later](https://jira.mongodb.org/browse/SERVER-121912).
+  Splunk itself was healthy, and searched and alerted, but every input of the Splunk Add-on for Microsoft
+  Security stopped with `KV Store initialization failed`. On Ubuntu's long-term kernel, 6.8, the store
+  was ready and the incidents arrived within the minute. [02-splunk](../stacks/02-splunk/README.md) now
+  builds its server on that kernel.
 
 ## Still to prove
 
-- Splunk's add-ons signing in with the certificate, and one marked event of each kind in Splunk's index.
-- The rule against loops, with an incident as the add-on hands it to Splunk.
+- A raw Defender event in Splunk's index, through the add-on. The other two kinds are there.
 - Splunk down for ten minutes, and nothing missing when it is back.
 - Azure Monitor Agent on a server outside Azure, through Azure Arc.
 - Either sender on Windows.
