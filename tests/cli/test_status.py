@@ -239,9 +239,15 @@ class Status(support.Estate):
         self.assertEqual(days, ("ok", f"{certificate.thumbprint(GOOD)[:8]} has 366 days left"))
 
     def test_it_ends_with_1_only_when_something_needs_a_look(self):
-        rows = [{"Computer": "hf01", "LastArrived": (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=3)).isoformat(), "Events": 1}]
+        # The command reads the clock, so it is given the one the estate above was written for. With the
+        # real one, that estate goes quiet as the day it names goes by.
+        gather = status.gather
+        clock = unittest.mock.patch.object(status, "gather", lambda workspace, now=None: gather(workspace, now or NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+        rows = [{"Computer": "hf01", "LastArrived": at(minutes=3), "Events": 1}]
         printed = self.ldo_siem("status", azure=healthy(SplunkEvents_CL=rows, AADServicePrincipalSignInLogs=[]))
-        self.assertRegex(printed, r"(?m)^Splunk events to Sentinel      ok       hf01 sent [23] minutes ago$")
+        self.assertRegex(printed, r"(?m)^Splunk events to Sentinel      ok       hf01 sent 3 minutes ago$")
         self.assertRegex(printed, r"(?m)^Incidents to Splunk            unknown  No sign-in by")
         self.assertEqual(self.ended, 0)
         self.ldo_siem("status", azure=healthy(DCRLogErrors=[{"Rule": "dcr-sym-uks-dev-001", "Refused": 1, "Message": "no"}]))
