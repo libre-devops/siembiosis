@@ -380,6 +380,16 @@ by hand.
   estate down as far as [04-to-sentinel](../stacks/04-to-sentinel/README.md), where Azure would not
   delete the rule the server's agent fetched while the server was still on it. `destroy` now takes the
   test server off that rule first, and the same command then took down the rest.
+- **A button in GitHub built an estate.** [Deploy](../.github/workflows/deploy.yml), started by hand for
+  a new environment, signed in with OpenID Connect, took its one setting from a repository variable and
+  applied four stacks in eleven and a half minutes: 44 resources, each stack past the Terraform policies,
+  tflint, trivy and the Conftest policies before its plan was applied. A plan from a workstation then
+  found all of it in the state: nothing to add, and only the two tags that say where a stack was
+  deployed from to change. `ldo-siem destroy all` took it down from there.
+- **It took four tries.** The action's installer reads a Terraform version as the start of one and found
+  no 1.17.3, it knows a stack by its folder's name without the number, and the state account was once
+  slower to let the runner in than the action waits. The workflow now installs Terraform as CI does,
+  names the stacks that way and waits 75 seconds.
 
 ## Still to prove
 
@@ -392,4 +402,3 @@ by hand.
 - `ldo-siem stream set` and `remove` against a real tenant. `show` has run against one, and said that
   Defender streams nothing out of it. The tests of the other two play Azure.
 - An estate with `direction` set to `pull`, read by a Splunk. Its hub was read as Splunk would.
-- [Deploy](../.github/workflows/deploy.yml), the apply as a button in GitHub. It has not been run.

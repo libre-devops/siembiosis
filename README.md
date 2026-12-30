@@ -164,7 +164,8 @@ Run workflow. It plans the stacks the `direction` takes, checks them as a workst
 when you tick the box. It runs when someone starts it and at no other time. Keep the environment's
 settings for it as a repository variable, `SIEMBIOSIS_SETTINGS_DEV` for `dev`, holding what
 `dev.tfvars.json` holds. It shares Terraform's state with a workstation, and leaves the test server to
-one, since Splunk's files are in no repository. It has not been run yet.
+one, since Splunk's files are in no repository. Each stack carries two tags that say where it was
+deployed from, so an apply from the other place changes those and nothing else.
 
 ## Look after it
 
