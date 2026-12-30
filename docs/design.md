@@ -143,6 +143,24 @@ Azure sends a namespace's metrics to a workspace as one figure for all its hubs,
 watched as one. A Splunk that cannot reach the Logic App is not watched at all: nothing in Azure knows
 there was an alert.
 
+## Looking after it
+
+The stacks are applied once, and what follows is small and has to be easy: a certificate that expires, a
+setting that changes, an address that leaked, a route somebody doubts. One command, `ldo-siem`, does
+each of them. It sits in this repository because it works by the stacks' own names and variables, and
+needs only Python and the Azure CLI.
+
+| It does | Why it is a command, and not a line in a README |
+| --- | --- |
+| Keeps each environment's settings in a file git ignores, and runs every plan and apply with them | Terraform takes away whatever an apply does not give it. A setting that lived in one shell is undone by the next apply from another |
+| Changes Splunk's certificate in two steps, a new one beside the old and then the old one gone | The app registration holds two, so there is no moment when Splunk cannot sign in. Doing it by hand means two stacks and the right order |
+| Says whether each route still carries data | It asks what [05-observability](../stacks/05-observability/README.md)'s alerts ask, on demand, with the same limits, and can tell the two hubs apart |
+| Sends a marked alert or event through, and waits for it | It is the only way to know a route works before Splunk has something real to send |
+| Makes a new address for the webhook | The address is the secret. Terraform does not hold it, so no apply can change it |
+
+It finds what a stack built by name, as the stacks find each other, so it never reads Terraform's state
+and needs no stack's outputs.
+
 ## Proven so far
 
 On 25 December 2026, in Azure and a Microsoft 365 E5 tenant, with Splunk 10.4.6 on a server in a private
@@ -187,3 +205,5 @@ The hubs had their shared keys off all along, and for the last part public acces
 - Every alert in [05-observability](../stacks/05-observability/README.md), which has been planned and
   never applied: each one firing, emailing and resolving. The one for the certificate first, as its query
   reads no table and Azure's guidance is that a rule's query starts with one.
+- `ldo-siem` against a real estate. Its tests play Azure, so what it asks of Azure and what it makes of
+  the answers has not met the real thing: `status`, `prove`, `webhook rotate` and `certificate list` first.

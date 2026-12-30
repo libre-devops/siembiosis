@@ -26,13 +26,13 @@ It finds the workspace and the namespace by name, as the other stacks find each 
 **1. Say who is told.**
 
 ```sh
-just set alert_email_addresses '["soc@example.com"]'
-just apply observability
+./ldo-siem set alert_email_addresses '["soc@example.com"]'
+./ldo-siem apply observability
 ```
 
 With no address the alerts still fire, and show only in the Azure portal under Monitor, Alerts.
 
-The certificates it watches are the ones `just rotate-certificate` kept for
+The certificates it watches are the ones `./ldo-siem certificate rotate` kept for
 [03-to-splunk](../03-to-splunk/README.md#a-new-certificate): the same settings serve both stacks. This
 stack reads the day each expires and nothing else.
 
@@ -44,7 +44,12 @@ that sends `ServicePrincipalSignInLogs` to the workspace. Sentinel's Microsoft E
 the same thing.
 
 **3. When a certificate is close to its last day**, [change it](../03-to-splunk/README.md#a-new-certificate).
-`just rotate-certificate` and `just retire-certificate` apply this stack as well, so the alert follows.
+`./ldo-siem certificate rotate` and `./ldo-siem certificate retire` apply this stack as well, so the alert
+follows.
+
+**4. Ask for yourself, at any time.** `./ldo-siem status` asks Azure what these alerts ask, there and
+then, and says what it found for each route. It needs none of this stack, uses the limits kept for it,
+and ends with 1 when something needs a look.
 
 Without `03-to-splunk`, set `alert_hubs_unread_enabled` and `alert_hubs_empty_enabled` to `false`. The
 stack then looks for no namespace.
@@ -57,12 +62,12 @@ switched off is kept, disabled.
 | Alert | Severity | Fires when | What to do |
 | --- | --- | --- | --- |
 | Splunk has stopped reading the event hubs | 1 | Events reached the hubs more than an hour ago, and nothing has read any for `hubs_quiet_hours`. | Ask the Splunk team whether Splunk is up and the add-on's inputs are on. Look for "Splunk could not sign in to Microsoft" beside it. A hub keeps what is unread for `event_hub_retention_days`, 7 by default, so that is how long there is. |
-| Nothing is reaching the event hubs | 2 | Events reached the hubs within the last two days, and none has for `hubs_quiet_hours`. | `python3 scripts/defender_stream.py show` lists Defender's streams: somebody may have removed this one. For Sentinel's tables, look at the data export rule on the workspace. |
+| Nothing is reaching the event hubs | 2 | Events reached the hubs within the last two days, and none has for `hubs_quiet_hours`. | `./ldo-siem stream show` lists Defender's streams: somebody may have removed this one. For Sentinel's tables, look at the data export rule on the workspace. |
 | A Splunk server has stopped sending events | 1 | A server that sent events within the last two days has sent none for `events_quiet_hours`. Each server has an alert of its own. | On that server, see whether Azure Monitor Agent or Vector is running and can reach Azure, and whether Splunk still writes to the events folder. The files wait there, so nothing is lost until they are cleared out. |
 | Splunk has stopped signing in to Microsoft | 1 | Splunk's app registration signed in to a service within the last two days, and has not for `sign_in_quiet_hours`. Each service has an alert of its own. | The service named says which route: Microsoft Graph carries incidents, Event Hubs carries Defender's events and Sentinel's tables, and Azure Monitor carries what Vector sends. Ask the Splunk team about that input. |
 | Splunk could not sign in to Microsoft | 1 | Microsoft Entra ID refused a sign-in by Splunk's app registration. | Run `sign-in-failed.kql` for the error code and what it said. The usual cause is the certificate: expired, or not the one `03-to-splunk` holds. |
 | Azure refused what Splunk sent | 2 | A data collection rule could not write an alert or an event. Each rule has an alert of its own. | Run `rows-refused.kql` for the rule, the stream and the message. The row was dropped, so it has to be sent again once the cause is put right. |
-| Splunk's certificate is about to expire | 2 | A certificate the app registration holds has `certificate_expiry_warning_days` or fewer left, or has expired. Each certificate has an alert of its own, named by its thumbprint. | [Change it](../03-to-splunk/README.md#a-new-certificate): `just rotate-certificate` adds a new one, and `just retire-certificate` drops this one once Splunk has changed over. It emails once a day until then. |
+| Splunk's certificate is about to expire | 2 | A certificate the app registration holds has `certificate_expiry_warning_days` or fewer left, or has expired. Each certificate has an alert of its own, named by its thumbprint. | [Change it](../03-to-splunk/README.md#a-new-certificate): `./ldo-siem certificate rotate` adds a new one, and `./ldo-siem certificate retire` drops this one once Splunk has changed over. It emails once a day until then. |
 | The Sentinel workspace is down | | Azure Resource Health reports the workspace unavailable or degraded, through Azure's doing. | Open the workspace's Resource health page. Nothing reaches Sentinel meanwhile, and the other alerts cannot run. |
 
 Every alert but the certificates' resolves itself once its query returns nothing, so a lasting fault
@@ -93,6 +98,7 @@ its own `let` lines give, and the stack sets those lines from its variables.
 - **The hubs are watched as one.** Azure sends a namespace's metrics to a workspace as one figure for all
   its hubs. With `sentinel_tables` set there are two hubs, and an alert about them fires only when both
   are unread, or both are empty. The alerts about signing in cannot tell the hubs apart either.
+  `./ldo-siem status` can: it asks Azure Monitor for each hub's own figures.
 - **The incidents route has one witness.** Splunk reads incidents from Microsoft Graph, and only the
   sign-in logs show whether it still does. Without them in the workspace, nothing here watches that route.
 - **A webhook Splunk could not post is not seen.** When Splunk cannot reach the Logic App, nothing in
@@ -106,8 +112,8 @@ its own `let` lines give, and the stack sets those lines from its variables.
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `alert_email_addresses` | none | Who is emailed. Keep it with `just set`, never in the repository. |
-| `splunk_certificate`, `splunk_second_certificate` | none | The public certificates, as PEM text. `just rotate-certificate` keeps them. With neither, no certificate is watched. |
+| `alert_email_addresses` | none | Who is emailed. Keep it with `./ldo-siem set`, never in the repository. |
+| `splunk_certificate`, `splunk_second_certificate` | none | The public certificates, as PEM text. `./ldo-siem certificate rotate` keeps them. With neither, no certificate is watched. |
 | `certificate_expiry_warning_days` | `30` | How long before a certificate expires its alert starts. |
 | `hubs_quiet_hours` | `6` | How long the hubs may go unread, or receive nothing. |
 | `events_quiet_hours` | `6` | How long a server may send no events. |

@@ -6,8 +6,10 @@
 # Azure: each stack is initialised without its backend, and nothing is planned or applied. They walk
 # stacks/*/, so a new stack needs no change here, and a folder that is only a README yet is passed over.
 #
-# plan, apply and destroy work on the estate. They also need the LibreDevOpsHelpers module
-# (`just update-ldo-pwsh`) and the Azure CLI, signed in. They run with the settings `just set` keeps.
+# plan, apply and destroy work on the estate, and are `./ldo-siem plan`, `apply` and `destroy` under
+# another name: ldo-siem is the command for everything that touches the estate, and `./ldo-siem --help`
+# lists the rest. They also need the LibreDevOpsHelpers module (`just update-ldo-pwsh`) and the Azure
+# CLI, signed in.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -20,10 +22,6 @@ tflint_config := justfile_directory() / ".tflint.hcl"
 # The environment plan, apply and destroy work in, which is the Terraform workspace. TF_WORKSPACE
 # sets it, or `just workspace=tst plan`.
 workspace := env_var_or_default("TF_WORKSPACE", "dev")
-
-# What the resource names start with, when you change them from the stacks' defaults.
-short := env_var_or_default("TF_VAR_short", "sym")
-loc := env_var_or_default("TF_VAR_loc", "uks")
 
 # draw.io's own exporter, packaged to run with no screen, pinned by digest. Renovate moves it.
 # renovate: datasource=docker depName=docker.io/rlespinasse/drawio-export
@@ -116,6 +114,11 @@ test: check
 test-scripts:
     python3 -m unittest discover -s tests/scripts
 
+# ldo-siem's own tests. Azure is played by a function, so nothing is signed in to.
+[group('check')]
+test-cli:
+    python3 -m unittest discover -s tests/cli
+
 # Vector's own check and tests of the configuration a Splunk server without Azure Arc runs.
 [group('check')]
 vector:
@@ -151,7 +154,7 @@ links:
 
 # Everything CI checks.
 [group('check')]
-ci: check lint scan test test-scripts vector shell pwsh-analyze secrets dashes links
+ci: check lint scan test test-scripts test-cli vector shell pwsh-analyze secrets dashes links
 
 # Export every page of each diagram in docs/diagrams as an SVG GitHub shows, with the diagram embedded so draw.io still opens it.
 [group('housekeeping')]
@@ -173,90 +176,23 @@ update-ldo-pwsh:
 # and shuts it.
 [doc('Plan a stack, or all of them in order, against the remote state. Example: just plan platform')]
 [group('deploy')]
-plan stack="all": (_stack "plan" stack)
+plan stack="all": (_ldo-siem "plan" stack)
 
 # The plan is shown, then applied without a second question.
 [doc('Plan and apply a stack, or all of them in order. Example: just apply platform')]
 [group('deploy')]
-apply stack="all": (_stack "apply" stack)
+apply stack="all": (_ldo-siem "apply" stack)
 
 # The plan is shown, then applied without a second question. `all` takes the platform last.
 [doc('Plan and destroy a stack, or all of them in reverse. Example: just workspace=tst destroy all')]
 [group('deploy')]
-destroy stack="all": (_stack "destroy" stack)
-
-# Kept in <workspace>.tfvars.json, which git ignores. plan, apply and destroy run with them.
-[doc('Show the settings kept for the environment')]
-[group('deploy')]
-settings:
-    @python3 scripts/settings.py --workspace "{{ workspace }}" show
-
-# A value is JSON when it is JSON, and text otherwise. `--file <path>` in place of a value keeps a file's text.
-[doc("Keep a setting, so every later apply has it. Example: just set sentinel_tables '[\"AuditLogs\"]'")]
-[group('deploy')]
-[positional-arguments]
-set name *value:
-    @python3 scripts/settings.py --workspace "{{ workspace }}" set "$@"
-
-[doc('Stop keeping a setting, so the stack goes back to its default at the next apply')]
-[group('deploy')]
-[positional-arguments]
-unset name:
-    @python3 scripts/settings.py --workspace "{{ workspace }}" unset "$1"
-
-# Read over Azure's run command, since nothing can connect to the VM. The private key stays on it.
-[doc('Print the public certificate the Splunk VM made for itself')]
-[group('deploy')]
-certificate:
-    @python3 scripts/certificate.py --workspace "{{ workspace }}" show
-
-# The pair in use is kept beside the new one on the VM. Nothing changes in Azure until rotate-certificate.
-[doc('Make a new certificate and key on the Splunk VM, and print the certificate')]
-[group('deploy')]
-new-certificate:
-    @python3 scripts/certificate.py --workspace "{{ workspace }}" new
-
-# The app registration then holds the new certificate beside the old one, so Splunk changes over when it
-# suits. With no file, the Splunk VM's own certificate is taken. 05-observability is applied only where
-# it already is: it watches the day each certificate expires.
-[doc('Give Microsoft a new certificate for Splunk, beside the one it has. Example: just rotate-certificate splunk.crt.pem')]
-[group('deploy')]
-[positional-arguments]
-rotate-certificate file="": (_certificate "add" file) (_stack "apply" "to-splunk") _apply-observability-if-there (_certificate "held")
-
-# Run it once Splunk signs in with the newer certificate: after this the older one is refused.
-[doc("Take away whichever of Splunk's two certificates expires sooner")]
-[group('deploy')]
-retire-certificate: (_certificate "retire") (_stack "apply" "to-splunk") _apply-observability-if-there (_certificate "held")
-
-[doc('Show the certificates kept for Splunk, the day each expires, and whether the app registration has them')]
-[group('deploy')]
-certificates: (_certificate "held")
-
-# The address is signed: whoever holds it can post an alert, from the addresses 04-to-sentinel lets call.
-[doc('Print the address Splunk posts its alerts to, from 04-to-sentinel. Keep it as you would a password')]
-[group('deploy')]
-webhook:
-    @az rest --method post --only-show-errors --query value --output tsv \
-      --url "/subscriptions/{subscriptionId}/resourceGroups/rg-{{ short }}-{{ loc }}-{{ workspace }}-004/providers/Microsoft.Logic/workflows/logic-{{ short }}-{{ loc }}-{{ workspace }}-004/triggers/When_a_Splunk_alert_fires/listCallbackUrl?api-version=2019-05-01"
+destroy stack="all": (_ldo-siem "destroy" stack)
 
 # Stop when the Terraform on PATH is not the one .terraform-version names.
 _terraform-version:
     @terraform version -json | grep "\"terraform_version\": \"${TFENV_TERRAFORM_VERSION}\"" > /dev/null \
       || { echo "Terraform ${TFENV_TERRAFORM_VERSION} is needed (.terraform-version): install it, or use tfenv or tenv." >&2; exit 1; }
 
-[positional-arguments]
-_certificate action *arguments:
-    @python3 scripts/certificate.py --workspace "{{ workspace }}" "$@"
-
-_apply-observability-if-there:
-    @if python3 scripts/certificate.py --workspace "{{ workspace }}" watched; then \
-      {{ quote(just_executable()) }} workspace="{{ workspace }}" apply observability; \
-    else \
-      echo "05-observability is not applied in {{ workspace }}, so it is left alone."; \
-    fi
-
-# One Terraform operation over one stack or all of them, through LibreDevOpsHelpers, with the
-# environment's kept settings.
-_stack operation stack:
-    python3 scripts/settings.py --workspace "{{ workspace }}" run -- pwsh -NoProfile -File scripts/Invoke-Stack.ps1 -Operation "{{ operation }}" -Stack "{{ stack }}" -Workspace "{{ workspace }}"
+# ldo-siem does the work, with the settings it keeps for the environment.
+_ldo-siem operation stack:
+    ./ldo-siem --workspace "{{ workspace }}" "{{ operation }}" "{{ stack }}"

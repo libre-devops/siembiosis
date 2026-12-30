@@ -179,7 +179,7 @@ locals {
 
     (local.sqr_certificate_expiry_name) = {
       display_name = "Splunk's certificate is about to expire"
-      description  = "A certificate Splunk may sign in to Microsoft with has ${var.certificate_expiry_warning_days} days or fewer left, or has expired. If Splunk still uses it when it lapses, incidents, Defender's events and Sentinel's tables stop reaching Splunk, and Vector stops sending. Whoever runs Splunk makes a new one, just rotate-certificate adds it, and just retire-certificate drops this one once Splunk has changed over."
+      description  = "A certificate Splunk may sign in to Microsoft with has ${var.certificate_expiry_warning_days} days or fewer left, or has expired. If Splunk still uses it when it lapses, incidents, Defender's events and Sentinel's tables stop reaching Splunk, and Vector stops sending. Whoever runs Splunk makes a new one, ldo-siem certificate rotate adds it, and ldo-siem certificate retire drops this one once Splunk has changed over."
       severity     = 2
       enabled      = var.alert_certificate_expiry_enabled
       query        = local.queries.certificate_expiry

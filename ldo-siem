@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Run SIEMbiosis: `./ldo-siem` lists the commands. The code is in cli/ldo_siem, beside the stacks it works on."""
+
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "cli"))
+
+from ldo_siem.cli import main  # noqa: E402  (the path is set on the line above)
+
+if __name__ == "__main__":
+    main()

@@ -1,22 +1,22 @@
-#!/usr/bin/env python3
 """Show, set or remove the setting that makes Microsoft Defender XDR stream its events out.
 
-    defender_stream.py show
-    defender_stream.py set --name siembiosis --event-hub-namespace-id <id> --event-hub evh-defender
-    defender_stream.py set --name siembiosis --storage-account-id <id>
-    defender_stream.py remove --name siembiosis
+    ldo-siem stream show
+    ldo-siem stream set
+    ldo-siem stream set --storage-account-id <id>
+    ldo-siem stream remove
 
 It is the setting on the Defender portal's Streaming API page. Terraform has no resource for it.
 Microsoft documents the portal page and not this address, so expect it to change without notice.
 
-Sign in first with az login, as a Security Administrator of the tenant who is also a Contributor on
-the Event Hubs namespace or the storage account. Resource ids are printed as names only.
+With nothing else said, `set` streams to the hub evh-defender in the namespace 03-to-splunk made, which
+is found by name. Sign in first with az login, as a Security Administrator of the tenant who is also a
+Contributor on the Event Hubs namespace or the storage account. Resource ids are printed as names only.
 """
 
-import argparse
 import json
 import subprocess
-import sys
+
+from ldo_siem import estate
 
 ADDRESS = "https://api.security.microsoft.com/api/dataExportSettings"
 AUDIENCE = "https://api.securitycenter.microsoft.com"
@@ -35,6 +35,9 @@ DEVICE_TABLES = (
     "DeviceRegistryEvents",
 )
 PREFIX = "AdvancedHunting-"
+
+# The hub 03-to-splunk makes for Defender's stream.
+DEFENDER_HUB = "evh-defender"
 
 
 def call(method, address, body=None):
@@ -99,25 +102,17 @@ def describe(one):
     return f"{one['id']}: {target}, {len(tables)} tables: {', '.join(tables)}"
 
 
-def main(arguments):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("show", help="every stream the tenant has")
-    remove = actions.add_parser("remove", help="stop a stream")
-    put = actions.add_parser("set", help="start a stream, or change it")
-    for action in (remove, put):
-        action.add_argument("--name", required=True, help="the setting's own name")
-    where = put.add_mutually_exclusive_group(required=True)
-    where.add_argument("--event-hub-namespace-id", help="resource id of the Event Hubs namespace")
-    where.add_argument("--storage-account-id", help="resource id of the storage account")
-    put.add_argument("--event-hub", help="the hub in that namespace that takes every table")
-    put.add_argument("--tables", nargs="+", default=DEVICE_TABLES, metavar="TABLE", help="hunting tables, such as DeviceProcessEvents")
-    chosen = parser.parse_args(arguments)
-    if chosen.action == "set" and chosen.event_hub_namespace_id and not chosen.event_hub:
-        parser.error("--event-hub is needed with --event-hub-namespace-id: without it Defender makes a hub for each table")
-
+def stream(chosen):
+    """Do what was asked, then list the streams and check that the change took."""
     if chosen.action == "set":
-        call("post", ADDRESS, setting(chosen.name, chosen.tables, chosen.event_hub_namespace_id, chosen.event_hub, chosen.storage_account_id))
+        namespace_id, hub = chosen.event_hub_namespace_id, chosen.event_hub
+        if namespace_id and not hub:
+            raise SystemExit("--event-hub is needed with --event-hub-namespace-id: without it Defender makes a hub for each table")
+        if not namespace_id and not chosen.storage_account_id:
+            names, subscription = estate.Names(chosen.workspace), estate.subscription()
+            namespace_id = f"/subscriptions/{subscription}/resourceGroups/{names.to_splunk_group}/providers/Microsoft.EventHub/namespaces/{names.namespace(subscription)}"
+            hub = hub or DEFENDER_HUB
+        call("post", ADDRESS, setting(chosen.name, chosen.tables, namespace_id, hub, chosen.storage_account_id))
     elif chosen.action == "remove":
         call("delete", f"{ADDRESS}/{chosen.name}")
 
@@ -130,5 +125,17 @@ def main(arguments):
         raise SystemExit(f"Defender took the request, but {chosen.name} is still in its list.")
 
 
-if __name__ == "__main__":
-    main(sys.argv[1:])
+def register(commands, shared):
+    about = commands.add_parser("stream", help="show, set or remove Defender's stream of raw events", description=__doc__.partition("\n\n")[2])
+    actions = about.add_subparsers(dest="action", required=True, metavar="<action>")
+    actions.add_parser("show", parents=[shared], help="every stream the tenant has").set_defaults(run=stream)
+    remove = actions.add_parser("remove", parents=[shared], help="stop a stream")
+    put = actions.add_parser("set", parents=[shared], help="start a stream, or change it")
+    for action in (remove, put):
+        action.add_argument("--name", default="siembiosis", help="the setting's own name, which is siembiosis unless you say otherwise")
+        action.set_defaults(run=stream)
+    where = put.add_mutually_exclusive_group()
+    where.add_argument("--event-hub-namespace-id", help="resource id of an Event Hubs namespace other than the one 03-to-splunk made")
+    where.add_argument("--storage-account-id", help="resource id of a storage account, to stream to that instead")
+    put.add_argument("--event-hub", help="the hub in that namespace that takes every table")
+    put.add_argument("--tables", nargs="+", default=DEVICE_TABLES, metavar="TABLE", help="hunting tables, such as DeviceProcessEvents")

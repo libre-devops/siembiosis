@@ -1,5 +1,5 @@
 output "defender_stream_target" {
-  description = "Where Defender streams to: resource ids for scripts/defender_stream.py."
+  description = "Where Defender streams to: resource ids for `ldo-siem stream set`."
   value = {
     event_hub_namespace_id = module.event_hubs.namespace_ids[local.namespace_name]
     event_hub_name         = local.defender_hub

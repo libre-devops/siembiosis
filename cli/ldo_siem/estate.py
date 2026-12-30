@@ -1,10 +1,8 @@
-"""What the estate's own commands share: its settings, the names it gives things, and the Azure CLI.
+"""What the commands share: an environment's settings, the names the stacks give things, and the Azure CLI.
 
 The settings of an environment are kept in <workspace>.tfvars.json at the top of the repository, which
-git ignores. It is a Terraform variables file in JSON, for every stack at once: `just plan`, `apply` and
-`destroy` hand each stack the values it declares, so a later apply needs nobody to remember them.
-
-Only the standard library is used. Whatever asks Azure does so through the Azure CLI's own sign-in.
+git ignores. It is a Terraform variables file in JSON, for every stack at once: plan, apply and destroy
+hand each stack the values it declares, so a later apply needs nobody to remember them.
 """
 
 import hashlib
@@ -14,7 +12,7 @@ import pathlib
 import re
 import subprocess
 
-REPOSITORY = pathlib.Path(__file__).resolve().parent.parent
+REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 STACKS = REPOSITORY / "stacks"
 
 # What the stacks call things when nobody says otherwise.
@@ -124,6 +122,30 @@ def az(*arguments, text=False):
     return json.loads(done.stdout) if done.stdout.strip() else None
 
 
+class Missing(Refused):
+    """A part of the estate is not there, so what depends on it is off and not at fault."""
+
+
+def absent(refused):
+    """Whether Azure said no because the thing asked about is not there."""
+    return "notfound" in str(refused).lower().replace(" ", "")
+
+
+def on_server(names, script):
+    """What a script prints on the test server, and what it complains of. Nothing can connect to the
+    server, so Azure runs the script there."""
+    try:
+        said = az(
+            "vm", "run-command", "invoke", "--command-id", "RunShellScript",
+            "--resource-group", names.server_group, "--name", names.server,
+            "--scripts", script, "--query", "value[0].message", "--output", "tsv", text=True,
+        )
+    except Refused as refused:
+        raise SystemExit(f"The test server {names.server} could not be asked: {refused}") from refused
+    parts = re.search(r"\[stdout\]\n?(.*?)\n?\[stderr\]\n?(.*)", said, re.DOTALL)
+    return (parts.group(1).strip(), parts.group(2).strip()) if parts else (said.strip(), "")
+
+
 def subscription():
     """The subscription the Azure CLI is signed in to."""
     return az("account", "show", "--query", "id", "--output", "tsv", text=True)
@@ -131,11 +153,16 @@ def subscription():
 
 def workspace_id(names):
     """The id queries are sent to, which is not the workspace's resource id."""
-    return az(
-        "monitor", "log-analytics", "workspace", "show",
-        "--resource-group", names.platform_group, "--workspace-name", names.workspace_name,
-        "--query", "customerId", "--output", "tsv", text=True,
-    )
+    try:
+        return az(
+            "monitor", "log-analytics", "workspace", "show",
+            "--resource-group", names.platform_group, "--workspace-name", names.workspace_name,
+            "--query", "customerId", "--output", "tsv", text=True,
+        )
+    except Refused as refused:
+        if absent(refused):
+            raise Missing(f"There is no workspace {names.workspace_name}: 01-platform is not applied") from None
+        raise
 
 
 def query(customer_id, kql, timespan="P2D"):

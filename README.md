@@ -67,7 +67,7 @@ just tools   # what is missing from your machine
 just ci      # everything CI runs
 ```
 
-`just ci` signs in to nothing and creates nothing. [just](https://just.systems) runs the recipes, and
+`just ci` signs in to nothing and creates nothing. [just](https://just.systems) runs the checks, and
 `just` on its own lists them.
 
 ## Deploy it
@@ -75,25 +75,47 @@ just ci      # everything CI runs
 You need an Azure subscription where you are Owner, since the later stacks assign roles, and a storage
 account with a container for Terraform's state, on which you have Storage Blob Data Contributor.
 
+`ldo-siem`, at the top of the repository, is the one command for the estate. It needs Python 3 and the
+Azure CLI, and nothing is installed for it.
+
 ```sh
 just update-ldo-pwsh   # the PowerShell module plan, apply and destroy run
 az login
 export TFSTATE_RESOURCE_GROUP=<resource group> TFSTATE_STORAGE_ACCOUNT=<account> TFSTATE_BLOB_CONTAINER=<container>
-just set workspace_daily_quota_gb 1   # a daily cap in GB, for a test estate
+./ldo-siem set workspace_daily_quota_gb 1   # a daily cap in GB, for a test estate
 
-just plan platform
-just apply platform
-just destroy all
+./ldo-siem plan platform
+./ldo-siem apply platform
+./ldo-siem destroy all
 ```
 
-The recipes work in the `dev` workspace. To use another, put it before the recipe:
-`just workspace=tst apply platform`.
+It works in the `dev` workspace. To use another, say so: `./ldo-siem --workspace tst apply platform`,
+or set `TF_WORKSPACE`.
 
-`just set` keeps a setting in `dev.tfvars.json`, which git ignores, and every later plan and apply runs
-with what is kept there. Keep each setting that way. Terraform takes away whatever an apply does not
-give it, so a setting that lived in one shell is undone by the next apply from another: the tables stop
-being sent, or Splunk loses its certificate. `just settings` lists what is kept, and `just unset` drops
-one. A pipeline can give `TF_VAR_<name>` in its environment instead, which wins.
+`./ldo-siem set` keeps a setting in `dev.tfvars.json`, which git ignores, and every later plan and apply
+runs with what is kept there. Keep each setting that way. Terraform takes away whatever an apply does
+not give it, so a setting that lived in one shell is undone by the next apply from another: the tables
+stop being sent, or Splunk loses its certificate. `./ldo-siem settings` lists what is kept, and
+`./ldo-siem unset` drops one. A pipeline can give `TF_VAR_<name>` in its environment instead, which wins.
+
+## Look after it
+
+Once the stacks are applied, the same command does what comes up afterwards. Each stack's README says
+when you need one, and `./ldo-siem <command> --help` what it takes.
+
+| Command | What it does |
+| --- | --- |
+| `./ldo-siem status` | Says whether each route still carries data, and what was found. It ends with 1 when something needs a look, so a schedule can run it |
+| `./ldo-siem prove alerts`, `prove events` | Sends something marked through a route from Splunk, and waits for it in Sentinel |
+| `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
+| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all of them in order, with the settings kept |
+| `./ldo-siem certificate rotate`, `retire`, `list` | Changes the certificate Splunk signs in with, with no gap |
+| `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or makes a new one and puts the old one out of use |
+| `./ldo-siem stream show`, `set`, `remove` | Turns Defender's stream of raw events on or off |
+| `./ldo-siem hub read` | Reads an event hub the way Splunk would, and says what is in it |
+
+[05-observability](stacks/05-observability/README.md) watches the same things all the time, and emails
+you. `status` asks on demand, and needs no stack of its own.
 
 ## About
 
