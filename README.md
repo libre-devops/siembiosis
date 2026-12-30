@@ -88,6 +88,10 @@ just ci      # everything CI runs
 `just ci` signs in to nothing and creates nothing. [just](https://just.systems) runs the checks, and
 `just` on its own lists them.
 
+Among them, `just policy` checks the [Terraform policies](policies/README.md) that hold the boundaries
+between the two SIEMs: nothing calls into Splunk, Splunk only reads what it pulls, and what it pushes
+to takes calls from Splunk alone. Each has tests, and CI proves that a test fails without it.
+
 ## Deploy it
 
 You need an Azure subscription where you are Owner, since the later stacks assign roles, and a storage

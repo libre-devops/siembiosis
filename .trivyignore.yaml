@@ -1,0 +1,9 @@
+# Findings that are waived, each with the files it covers and the reason. Trivy does not look for this
+# file by itself, so just scan, CI and scripts/Invoke-Stack.ps1 each pass it with --ignorefile.
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - "**/.terraform/modules/splunk_addons/tests/e2e/image/Containerfile"
+    statement: >-
+      The image the libre-devops/role/ansible module tests itself in. Terraform downloads a module's
+      whole repository, its tests included, and nothing here builds or runs that image.
