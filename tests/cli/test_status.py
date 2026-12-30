@@ -8,6 +8,7 @@ Run: python3 -m unittest discover -s tests/cli
 import datetime
 import json
 import unittest
+import urllib.parse
 
 import support
 from ldo_siem import certificate, estate, status
@@ -109,7 +110,8 @@ class Status(support.Estate):
         runs = next(command for command in azure.asked if "/runs" in " ".join(command))
         self.assertIn("/workflows/logic-sym-uks-dev-004/runs", azure.argument(runs, "--url"))
         self.assertIn("$filter=startTime ge 2026-12-29T12:00:00Z", runs)
-        queries = [json.loads(azure.argument(command, "--body"))["query"] for command in azure.asked if "api.loganalytics.io" in " ".join(command)]
+        asks_the_workspace = [command for command in azure.asked if "--url" in command and urllib.parse.urlsplit(azure.argument(command, "--url")).hostname == "api.loganalytics.io"]
+        queries = [json.loads(azure.argument(command, "--body"))["query"] for command in asks_the_workspace]
         self.assertTrue(any('SignedInAs =~ "sp-sym-uks-dev-splunk"' in query for query in queries))
         self.assertTrue(any('Rule in~ ("dcr-sym-uks-dev-001", "dcr-sym-uks-dev-004")' in query for query in queries))
 

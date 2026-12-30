@@ -10,3 +10,13 @@ useDefault = true
 [[allowlists]]
 description = "Terraform's working directory"
 paths = ['''(^|/)\.terraform/''']
+
+# The tests of `ldo-siem certificate` hand it a stand-in for a private key, four characters long, to
+# see it refused. Two of them in one file read to gitleaks as one long key. Only that stand-in, and
+# only in those tests, is let through.
+[[allowlists]]
+description = "The stand-in private key the certificate tests are refused with"
+condition = "AND"
+paths = ['''^tests/(cli|scripts)/test_certificate\.py$''']
+regexTarget = "match"
+regexes = ['''-----BEGIN PRIVATE KEY-----\\nMIIE\\n-----END PRIVATE KEY-----''']
