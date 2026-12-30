@@ -57,8 +57,8 @@ module "splunk_addons" {
   count   = var.test_server_enabled ? 1 : 0
 
   name = "splunk-addons"
-  # By commit until the role's first release is tagged.
-  roles = [{ name = "libre_devops.splunk_microsoft_addons", src = "git+https://github.com/libre-devops/ansible-role-splunk-microsoft-addons.git", version = "f4a25fcacfa8967d24c614be214186c88c9b5b0a" }]
+  # A release of the role, taken from its repository by tag.
+  roles = [{ name = "libre_devops.splunk_microsoft_addons", src = "git+https://github.com/libre-devops/ansible-role-splunk-microsoft-addons.git", version = "1.0.0" }]
   hosts = module.bastion_session[0].ansible_hosts
   vars  = local.role_vars
 

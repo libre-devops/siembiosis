@@ -314,6 +314,35 @@ Defender product, and nothing was streamed. Splunk ran on a Developer licence.
   was ready and the incidents arrived within the minute. [02-splunk](../stacks/02-splunk/README.md) now
   builds its server on that kernel.
 
+Later that day the server was built again from nothing, on that kernel, and nothing after it was done
+by hand.
+
+- **The server set itself up.** After `ldo-siem apply splunk`, Splunk 10.4.6 was running with its
+  licence, its key value store ready, and the events app and both add-ons installed from the storage
+  container.
+- **`ldo-siem apply all` carried the new server's certificate across.** After 02-splunk it asked the
+  server for the certificate it had made and kept it beside the old one, and 03-to-splunk gave it to the
+  app registration in the same run. `ldo-siem certificate retire` then took the old server's away, and
+  the app registration held one.
+- **[06-splunk-addons](../stacks/06-splunk-addons/README.md) ran from end to end.** It made a Bastion in
+  the server's network, signed in to the server as whoever ran Terraform, with a certificate from
+  Microsoft Entra ID, ran the role, took the sign-in role away and deleted the Bastion. The role took 13
+  seconds to make both accounts and the three inputs. Ten seconds later Splunk's index held the 101
+  incidents of the last 30 days from Microsoft Graph, with their 790 alerts, and a minute after the role
+  the five rows waiting in Sentinel's hub. Azure took eleven and a half minutes to make the Bastion and
+  six to delete it.
+- **A second apply of it changed nothing.** With the role at its first release, 1.0.0, the run took five
+  seconds. Splunk's own log of requests held 6 writes to the add-ons from the first run and none from
+  the second, which only read, and no input was started again.
+- **The scan stopped the first try.** Terraform downloads a module's whole repository, and Trivy found a
+  Containerfile among the tests of the module that runs the role. `.trivyignore.yaml` now lets that one
+  file through, and says why.
+- **Both routes out of Splunk worked on the new server, and one mark went all the way round again.**
+  `ldo-siem prove events` found its line in `SplunkEvents_CL` after two minutes. `ldo-siem prove alerts`
+  found its alert in `SplunkAlerts_CL` at once, and an incident four minutes later. As Sentinel raised
+  that incident the add-ons brought it into Splunk's index: from Microsoft Graph with its alert, and
+  from the hub as one row of `SecurityIncident` and one of `SecurityAlert`.
+
 ## Still to prove
 
 - A raw Defender event in Splunk's index, through the add-on. The other two kinds are there.
@@ -323,4 +352,5 @@ Defender product, and nothing was streamed. Splunk ran on a Developer licence.
 - Alerts through Logic App Standard, on a private address.
 - Every alert in [05-observability](../stacks/05-observability/README.md) firing, emailing and
   resolving. Azure holds the rules, and none has had cause to fire yet.
-- `ldo-siem certificate retire` and `ldo-siem stream` against a real estate. Their tests play Azure.
+- `ldo-siem stream` against a real estate. Its tests play Azure.
+- An estate with `direction` set to `pull` or to `push`. The one that was built took both.
