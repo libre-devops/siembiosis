@@ -29,8 +29,8 @@ gives you the certificate. For the server `02-splunk` builds, `just certificate`
 so there are no ids to copy.
 
 ```sh
-export TF_VAR_splunk_certificate="$(just certificate)"
-export TF_VAR_test_server_enabled=true   # only with the server 02-splunk builds
+just set splunk_certificate "$(just certificate)"
+just set test_server_enabled true   # only with the server 02-splunk builds
 just apply to-splunk
 ```
 
@@ -61,7 +61,7 @@ Defender Event Hub input.
 in the same region.
 
 ```sh
-export TF_VAR_sentinel_tables='["AuditLogs", "SigninLogs"]'
+just set sentinel_tables '["AuditLogs", "SigninLogs"]'
 just apply to-splunk
 ```
 

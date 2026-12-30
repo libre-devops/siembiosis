@@ -23,7 +23,7 @@ tables they land in.
 of the search heads.
 
 ```sh
-export TF_VAR_splunk_ip_addresses='["203.0.113.10"]'
+just set splunk_ip_addresses '["203.0.113.10"]'
 just apply to-sentinel
 ```
 
@@ -31,7 +31,7 @@ For the server `02-splunk` builds, set `test_server_enabled` instead. The stack 
 address by name and lets it call, so there is no address to copy.
 
 ```sh
-export TF_VAR_test_server_enabled=true
+just set test_server_enabled true
 just apply to-sentinel
 ```
 
@@ -151,7 +151,7 @@ For the agent, give the stack the server's resource id. The agent fetches the ru
 with the events written after that.
 
 ```sh
-export TF_VAR_splunk_server_ids='{"hf01": "<resource id>"}'
+just set splunk_server_ids '{"hf01": "<resource id>"}'
 just apply to-sentinel
 ```
 
@@ -159,7 +159,7 @@ For Vector, say which app registration it signs in as. `{}` is the one `03-to-sp
 already has a certificate for. The stack finds it by name, so there are no ids to copy.
 
 ```sh
-export TF_VAR_vector_identity='{}'
+just set vector_identity '{}'
 just apply to-sentinel
 terraform -chdir=stacks/04-to-sentinel output -json vector_settings > siembiosis.json
 ```

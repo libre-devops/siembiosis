@@ -28,8 +28,8 @@ It finds the workspace and the namespace by name, as the other stacks find each 
 the day it expires and nothing else.
 
 ```sh
-export TF_VAR_alert_email_addresses='["soc@example.com"]'
-export TF_VAR_splunk_certificate="$(just certificate)"
+just set alert_email_addresses '["soc@example.com"]'
+just set splunk_certificate "$(just certificate)"
 just apply observability
 ```
 
@@ -105,7 +105,7 @@ its own `let` lines give, and the stack sets those lines from its variables.
 
 | Variable | Default | Use |
 | --- | --- | --- |
-| `alert_email_addresses` | none | Who is emailed. Set it in a tfvars file or the environment, never in the repository. |
+| `alert_email_addresses` | none | Who is emailed. Keep it with `just set`, never in the repository. |
 | `splunk_certificate` | none | The public certificate, as PEM text. Without it the certificate is not watched. |
 | `certificate_expiry_warning_days` | `30` | How long before the certificate expires its alert starts. |
 | `hubs_quiet_hours` | `6` | How long the hubs may go unread, or receive nothing. |
