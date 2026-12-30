@@ -388,6 +388,47 @@ class Stacks(support.Estate):
             self.assertNotIn("Started", self.ldo_siem("destroy", azure=played))
             self.assertEqual(ran(played), [("destroy", "all")])
 
+    def test_a_destroy_first_stops_defenders_stream_to_the_hubs_it_takes(self):
+        # Defender keeps a stream after its hub is deleted, and Terraform has no resource for it.
+        namespace = estate.Names("dev").namespace(support.SUBSCRIPTION)
+        hubs = "providers/Microsoft.EventHub/namespaces"
+        streams = [
+            # Defender gives a resource id in whatever case it was written with.
+            {"id": "siembiosis", "eventHubProperties": {"eventHubResourceId": f"/subscriptions/{support.SUBSCRIPTION}/resourcegroups/RG-SYM-UKS-DEV-003/{hubs}/{namespace}", "name": "evh-defender"}},
+            {"id": "somebody-elses", "eventHubProperties": {"eventHubResourceId": f"/subscriptions/{support.SUBSCRIPTION}/resourceGroups/rg-other/{hubs}/evhns-other", "name": "evh"}},
+            {"id": "to-storage", "eventHubProperties": None, "storageAccountProperties": {"storageAccountResourceId": "/subscriptions/0/resourceGroups/rg-other/providers/Microsoft.Storage/storageAccounts/saother"}},
+        ]
+        for stack in ("all", "to-splunk"):
+            with self.subTest(stack=stack):
+                stopped = []
+
+                def stop(command, stopped=stopped):
+                    # The stream is stopped before anything is destroyed.
+                    stopped.append((played.argument(command, "--url"), list(played.applied)))
+                    return ""
+
+                played = azure(more=((("--method get", "dataExportSettings"), {"value": streams}), (("--method delete", "dataExportSettings"), stop)))
+                printed = self.ldo_siem("destroy", stack, azure=played)
+                self.assertEqual(stopped, [("https://api.security.microsoft.com/api/dataExportSettings/siembiosis", [])])
+                self.assertIn(f"Stopped Defender's stream to {namespace}", printed)
+                self.assertEqual(len(ran(played)), 1)
+
+    def test_a_destroy_goes_on_where_defender_will_not_say_what_it_streams(self):
+        # Stopping a stream takes a Security Administrator, which whoever destroys the stacks need not be.
+        played = azure(more=((("--method get", "dataExportSettings"), support.Refuse("Forbidden")),))
+        printed = self.ldo_siem("destroy", azure=played)
+        self.assertIn("Defender's streams could not be looked at", printed)
+        self.assertIn("`ldo-siem stream remove` stops one, as a Security Administrator", printed)
+        self.assertEqual(ran(played), [("destroy", "all")])
+
+    def test_a_destroy_that_leaves_the_hubs_asks_defender_nothing(self):
+        for arguments in (("destroy", "to-sentinel"), ("destroy", "platform"), ("apply", "to-splunk"), ("plan",)):
+            played = azure()
+            self.assertNotIn("Defender", self.ldo_siem(*arguments, azure=played))
+            self.assertEqual([command for command in played.asked if "dataExportSettings" in " ".join(command)], [])
+        # And where Defender streams nothing here, a destroy says nothing about it.
+        self.assertNotIn("Defender", self.ldo_siem("destroy", azure=azure()))
+
     def test_a_destroy_that_leaves_the_rule_asks_nothing_about_the_server(self):
         played = azure()
         self.ldo_siem("destroy", "observability", azure=played)

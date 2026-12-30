@@ -29,13 +29,16 @@ carries it on. Nothing signs in to Microsoft with it when Splunk only pushes, so
 Azure changes nothing on a server that is not running. Where the test server was stopped, with
 `ldo-siem server stop` or in the portal, an apply or a destroy that changes it starts it first and says
 so. A plan starts nothing.
+
+Microsoft Defender keeps a stream after the hub it streams to is deleted, and Terraform has no resource
+for it. A destroy of 03-to-splunk, or of all, stops Defender's stream to this environment's hubs first.
 """
 
 import json
 import secrets
 import shutil
 
-from ldo_siem import certificate, estate, server, terraform
+from ldo_siem import certificate, estate, server, stream, terraform
 
 # The stack that builds the test server, the two that use it, and the one that sets its add-ons up.
 SERVER, TO_SPLUNK, TO_SENTINEL, ADDONS = "02-splunk", "03-to-splunk", "04-to-sentinel", "06-splunk-addons"
@@ -81,6 +84,8 @@ def operate(workspace, operation, stack="all"):
         return apply_with_the_server(workspace)
     if operation == "destroy" and terraform.named(stack) in ("all", TO_SENTINEL):
         say(server.let_go(workspace))
+    if operation == "destroy" and terraform.named(stack) in ("all", TO_SPLUNK):
+        say(stream.let_go(workspace))
     # The test server's Splunk follows 04-to-sentinel alone too: a destroy of all takes the server with it.
     follows = operation in ("apply", "destroy") and terraform.named(stack) == TO_SENTINEL and terraform.with_server(workspace)
     sent = follows and server.changes_built(estate.Names(workspace))
