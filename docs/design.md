@@ -357,9 +357,22 @@ by hand.
   `SplunkEvents_CL` two minutes later, posted an alert and found its incident after four, and then asked
   Splunk for that incident, which the add-ons had brought from Microsoft Graph and from Sentinel's hub.
   It took nine minutes and ended with 0.
-- **An alert in [05-observability](../stacks/05-observability/README.md) fired with no help.** With
-  `events_quiet_hours` at 1, "A Splunk server has stopped sending events" fired 66 minutes after the
-  server's last event.
+- **An alert in [05-observability](../stacks/05-observability/README.md) fired and resolved with no
+  help.** With `events_quiet_hours` at 1, "A Splunk server has stopped sending events" fired 66 minutes
+  after the server's last event, and resolved 44 minutes after its next one.
+- **An estate that only pushes took one command and seven minutes.** With `direction` set to `push` and
+  no test server, `ldo-siem apply all` built 34 resources in three stacks. An alert posted to its webhook
+  from a workstation was in `SplunkAlerts_CL` six minutes later, and Sentinel raised the incident two
+  minutes after that. `ldo-siem status` said "off" for each route the direction leaves out.
+- **An estate that only pulls took the same.** With `direction` set to `pull`, it was 40 resources in
+  three stacks. An incident raised by hand in its Sentinel was in `SecurityIncident` three minutes later,
+  and `ldo-siem hub read` then read it off `evh-sentinel` as Splunk would, with its mark. No Splunk read
+  that hub, and `ldo-siem status` said so: one arrived and none was read.
+- **In the estate built from nothing, the hub carried the incident and Microsoft Graph did not.**
+  `ldo-siem prove all` found its event after two minutes, its incident after four, and that incident in
+  Splunk from Sentinel's hub. Nothing had connected that workspace to the Defender portal, so Sentinel
+  made the incident itself and Graph never held it. The command ended with 1, and now says why at once
+  where it used to wait.
 
 ## Still to prove
 
@@ -368,6 +381,7 @@ by hand.
 - Either sender on Windows.
 - Alerts through Logic App Standard, on a private address.
 - The other alerts in [05-observability](../stacks/05-observability/README.md) firing, and any of
-  them emailing. One has fired. The estate it fired in gives the action group no address.
+  them emailing. One has fired and resolved. The estate it fired in gives the action group no address.
 - `ldo-siem stream` against a real estate. Its tests play Azure.
-- An estate with `direction` set to `pull` or to `push`. The one that was built took both.
+- An estate with `direction` set to `pull`, read by a Splunk. Its hub was read as Splunk would.
+- [Deploy](../.github/workflows/deploy.yml), the apply as a button in GitHub. It has not been run.

@@ -50,7 +50,7 @@ class Webhook:
         return False
 
 
-def workspace(clock, alert_after=None, incident_after=None, event_after=None, raised_after=None):
+def workspace(clock, alert_after=None, incident_after=None, event_after=None, raised_after=None, made_by="Microsoft XDR"):
     """A workspace where each thing turns up once the clock has reached its moment, or never."""
 
     def answer(command):
@@ -58,7 +58,7 @@ def workspace(clock, alert_after=None, incident_after=None, event_after=None, ra
         assert MARK in query, query
         for table, after, row in (
             ("SplunkAlerts_CL", alert_after, {"TimeGenerated": "2026-12-30T12:00:40Z", "RunId": "0858"}),
-            ("SecurityIncident", incident_after, {"IncidentName": "abc", "TimeGenerated": "2026-12-30T12:05:00Z", "IncidentNumber": 42, "Severity": "Informational"}),
+            ("SecurityIncident", incident_after, {"IncidentName": "abc", "TimeGenerated": "2026-12-30T12:05:00Z", "IncidentNumber": 42, "Severity": "Informational", "ProviderName": made_by}),
             ("SecurityAlert", raised_after, {"TimeGenerated": "2026-12-30T12:02:00Z", "AlertName": f"Splunk: SIEMbiosis proof {MARK}"}),
             ("SplunkEvents_CL", event_after, {"TimeGenerated": "2026-12-30T12:00:00Z", "Computer": "vm-app-sym-uks-dev-002"}),
         ):
@@ -251,13 +251,16 @@ class All(Proving):
         self.ldo_siem("set", "test_server_enabled", "true")
         self.ldo_siem("set", "sentinel_tables", '["SecurityIncident", "SecurityAlert"]')
 
-    def azure(self, found):
+    def azure(self, found, made_by="Microsoft XDR"):
         def server(command):
             script = command[command.index("--scripts") + 1]
             said = "202" if script.startswith("curl -sS -o /dev/null") else found if "search/jobs/export" in script else "written"
             return f"Enable succeeded: \n[stdout]\n{said}\n[stderr]\n"
 
-        return support.Azure((("vm", "run-command", "invoke"), server), *workspace(self.clock, alert_after=0, incident_after=0, event_after=0))
+        return support.Azure((("vm", "run-command", "invoke"), server), *workspace(self.clock, alert_after=0, incident_after=0, event_after=0, made_by=made_by))
+
+    def searches(self, azure):
+        return [script for script in (azure.argument(command, "--scripts") for command in azure.asked if "run-command" in command) if "search/jobs/export" in script]
 
     def test_a_mark_that_goes_all_the_way_round_is_found_in_splunk_by_both_routes(self):
         azure = self.azure("ms365:defender:incident,1\nms365:defender:incident:alerts,1\nmscs:azure:eventhub,2")
@@ -283,6 +286,29 @@ class All(Proving):
         self.ldo_siem("prove", "all", azure=self.azure("ms365:defender:incident,1"))
         self.assertEqual(self.ended, 1)
         self.assertIn("Splunk does not have it from Sentinel's hub", self.said)
+
+    def test_a_workspace_that_is_not_in_the_defender_portal_is_said_at_once_and_graph_is_not_waited_for(self):
+        azure = self.azure("mscs:azure:eventhub,1", made_by="Azure Sentinel")
+        printed = self.ldo_siem("prove", "all", azure=azure)
+        self.assertEqual(self.ended, 1)
+        self.assertIn("this workspace is not connected to the Defender portal, and Microsoft Graph does not hold its incidents", self.said)
+        self.assertIn("Splunk has it from Sentinel's hub", printed)
+        (search,) = self.searches(azure)
+        self.assertIn("grep -q '^mscs:azure:eventhub,'", search)
+        self.assertNotIn("grep -q '^ms365:defender:incident,'", search)
+
+    def test_with_neither_place_to_have_it_from_splunk_is_not_asked(self):
+        self.ldo_siem("set", "sentinel_tables", '["AuditLogs"]')
+        azure = self.azure("", made_by="Azure Sentinel")
+        printed = self.ldo_siem("prove", "all", azure=azure)
+        self.assertEqual(self.ended, 1)
+        self.assertEqual(self.searches(azure), [])
+        self.assertNotIn("for the incident in Splunk", printed)
+
+    def test_an_incident_defender_made_and_splunk_lacks_points_at_the_sign_in(self):
+        self.ldo_siem("prove", "all", azure=self.azure("mscs:azure:eventhub,1"))
+        self.assertEqual(self.ended, 1)
+        self.assertIn("Splunk does not have it from Microsoft Graph, where Defender put it", self.said)
 
     def test_where_incidents_are_not_sent_to_the_hub_it_is_not_looked_for_there(self):
         self.ldo_siem("set", "sentinel_tables", '["AuditLogs"]')
