@@ -4,10 +4,6 @@ What says so when a route stops. Nothing breaks loudly when Splunk stops reading
 sending: the data is simply not there, and somebody notices a week later. This stack emails you instead.
 Apply it last: it watches what the other stacks built.
 
-> [!NOTE]
-> The alerts have been planned and tested with mocked providers. None has fired in Azure yet:
-> [Still to prove](../../docs/design.md#still-to-prove) keeps the list.
-
 ## What it deploys
 
 | What | Module | Notes |
