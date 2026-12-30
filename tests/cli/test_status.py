@@ -21,8 +21,8 @@ def at(**ago):
     return (NOW - datetime.timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%S.1234567Z")
 
 
-def series(hub, *totals):
-    return {"metadatavalues": [{"name": {"value": "entityname"}, "value": hub}], "data": [{"timeStamp": at(hours=1), "total": total} for total in totals]}
+def series(hub, *totals, hours=1):
+    return {"metadatavalues": [{"name": {"value": "entityname"}, "value": hub}], "data": [{"timeStamp": at(hours=hours), "total": total} for total in totals]}
 
 
 def metrics(arrived, read):
@@ -118,10 +118,24 @@ class Status(support.Estate):
         self.assertEqual(found["Raw Defender events to Splunk"], ("LOOK", "evh-defender: 10,412 arrived in the last 6 hours and none was read"))
         self.assertEqual(found["Sentinel tables to Splunk"][0], "ok")
 
-    def test_nothing_from_defender_needs_a_look_and_no_tables_are_only_quiet(self):
+    def test_a_hub_nothing_was_ever_sent_to_is_quiet(self):
         found = self.gather(healthy((("monitor", "metrics", "list"), metrics({}, {}))))
-        self.assertEqual(found["Raw Defender events to Splunk"], ("LOOK", "evh-defender: nothing arrived in the last 6 hours"))
-        self.assertEqual(found["Sentinel tables to Splunk"], ("quiet", "evh-sentinel: nothing arrived in the last 6 hours"))
+        self.assertEqual(found["Raw Defender events to Splunk"], ("quiet", "evh-defender: nothing has arrived in two days"))
+        self.assertEqual(found["Sentinel tables to Splunk"], ("quiet", "evh-sentinel: nothing has arrived in two days"))
+
+    def test_a_hub_that_stopped_filling_needs_a_look(self):
+        stopped = {
+            "value": [
+                {"name": {"value": "IncomingMessages"}, "timeseries": [series("evh-defender", 2764, hours=20), series("evh-sentinel", 30)]},
+                {"name": {"value": "OutgoingMessages"}, "timeseries": [series("evh-defender", 2764, hours=20), series("evh-sentinel", 30)]},
+            ]
+        }
+        azure = healthy((("monitor", "metrics", "list"), stopped))
+        found = self.gather(azure)
+        self.assertEqual(found["Raw Defender events to Splunk"], ("LOOK", "evh-defender: nothing has arrived for 6 hours, and 2,764 did in the two days before"))
+        self.assertEqual(found["Sentinel tables to Splunk"][0], "ok")
+        asked = next(command for command in azure.asked if command[1:4] == ["monitor", "metrics", "list"])
+        self.assertEqual((azure.argument(asked, "--offset"), azure.argument(asked, "--interval")), ("2d", "1h"))
 
     def test_no_hub_for_tables_is_off_and_not_a_fault(self):
         found = self.gather(healthy((("eventhubs", "eventhub", "list"), ["evh-defender"])))

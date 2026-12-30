@@ -42,6 +42,10 @@ identity where the products allow one.
 | Splunk alerts, to Sentinel | Splunk's webhook calls a Logic App, which writes a row to `SplunkAlerts_CL`, and a rule raises the incident | Proven |
 | Splunk events, to Sentinel | Splunk writes them to a folder, and Azure Monitor Agent or Vector sends them on to `SplunkEvents_CL` | Proven on Linux, with both |
 
+Microsoft Sentinel on its own is enough for four of the five: it needs no Microsoft 365 E5 licence, and
+Microsoft Graph hands over its incidents once the workspace is connected to the Defender portal. Raw
+Defender events are the one route that needs a Defender product.
+
 [docs/design.md](docs/design.md) covers each one: what signs in with what, what the Splunk team is
 asked to do, and what changes in a private network.
 

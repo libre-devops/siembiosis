@@ -194,6 +194,27 @@ made.
 
 The hubs had their shared keys off all along, and for the last part public access off too.
 
+On 30 December 2026 the five stacks were applied again from nothing, with `ldo-siem`, in the same
+tenant. Its Microsoft 365 E5 licence had lapsed by then, so Microsoft Sentinel stood alone, with no
+Defender product, and nothing was streamed. Splunk ran on a Developer licence.
+
+- **Sentinel alone carries four of the routes.** With no Defender licence, Microsoft Graph still gave
+  Splunk's certificate the incident Sentinel raised, the workspace being connected to the Defender
+  portal, and still refused it the list of users. Raw Defender events are the one route that needs a
+  Defender product.
+- **One mark went all the way round.** An alert posted from the Splunk server was in `SplunkAlerts_CL`
+  four minutes later and an incident after eight. The incident then came back two ways, each read on the
+  Splunk server with Splunk's certificate: from Microsoft Graph, and from the hub over the private
+  endpoint, as one row of `SecurityIncident` and one of `SecurityAlert`.
+- **A scheduled search in Splunk with two results** fired Splunk's own webhook action twice. Both rows
+  were in `SplunkAlerts_CL` five seconds later, and one Low incident held them three minutes after that.
+- **An event indexed in Splunk** was in the folder within the minute, and in `SplunkEvents_CL` four
+  minutes later, through Azure Monitor Agent.
+- **`ldo-siem` ran against the estate:** `plan` and `apply`, `set`, `status`, `prove alerts`,
+  `prove events`, `certificate rotate` and `list`, `webhook show` and `rotate`, and `hub read` on the
+  Splunk server. Once `webhook rotate` had made a new address, the old one got a 401.
+- **Azure took every rule in 05-observability,** the certificate's included, whose query reads no table.
+
 ## Still to prove
 
 - Splunk's add-ons signing in with the certificate, and one marked event of each kind in Splunk's index.
@@ -202,8 +223,6 @@ The hubs had their shared keys off all along, and for the last part public acces
 - Azure Monitor Agent on a server outside Azure, through Azure Arc.
 - Either sender on Windows.
 - Alerts through Logic App Standard, on a private address.
-- Every alert in [05-observability](../stacks/05-observability/README.md), which has been planned and
-  never applied: each one firing, emailing and resolving. The one for the certificate first, as its query
-  reads no table and Azure's guidance is that a rule's query starts with one.
-- `ldo-siem` against a real estate. Its tests play Azure, so what it asks of Azure and what it makes of
-  the answers has not met the real thing: `status`, `prove`, `webhook rotate` and `certificate list` first.
+- Every alert in [05-observability](../stacks/05-observability/README.md) firing, emailing and
+  resolving. Azure holds the rules, and none has had cause to fire yet.
+- `ldo-siem certificate retire` and `ldo-siem stream` against a real estate. Their tests play Azure.

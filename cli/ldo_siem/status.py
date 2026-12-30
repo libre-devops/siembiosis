@@ -111,7 +111,11 @@ def incidents(found):
 
 
 def hubs(found):
-    """A line for each hub: what arrived, and what was read. The namespace counts both for each hub."""
+    """A line for each hub: what arrived, and what was read. The namespace counts both for each hub.
+
+    Like the alerts, it looks back two days, so that a hub nothing has ever been sent to is quiet and
+    one that has stopped needs a look.
+    """
     quiet_for = found.limit("hubs_quiet_hours")
     names = found.names
     subscription = estate.subscription()
@@ -126,21 +130,27 @@ def hubs(found):
         "monitor", "metrics", "list",
         "--resource", f"/subscriptions/{subscription}/resourceGroups/{names.to_splunk_group}/providers/Microsoft.EventHub/namespaces/{namespace}",
         "--metrics", "IncomingMessages", "OutgoingMessages", "--dimension", "EntityName",
-        "--aggregation", "Total", "--interval", "1h", "--offset", f"{quiet_for}h",
+        "--aggregation", "Total", "--interval", "1h", "--offset", "2d",
     )
-    counted = {}
+    lately, earlier = {}, {}
+    since = found.now - datetime.timedelta(hours=quiet_for)
     for metric in answer.get("value", []):
         for series in metric.get("timeseries", []):
             hub = next((one["value"] for one in series.get("metadatavalues", []) if one["name"]["value"].lower() == "entityname"), "").lower()
-            total = sum(point.get("total") or 0 for point in series.get("data", []))
-            counted[hub, metric["name"]["value"]] = counted.get((hub, metric["name"]["value"]), 0) + total
+            for point in series.get("data", []):
+                when = moment(point.get("timeStamp"))
+                counted = lately if when is None or when >= since else earlier
+                counted[hub, metric["name"]["value"]] = counted.get((hub, metric["name"]["value"]), 0) + (point.get("total") or 0)
     lines = []
     for hub, route in HUBS.items():
-        arrived, read = int(counted.get((hub, "IncomingMessages"), 0)), int(counted.get((hub, "OutgoingMessages"), 0))
+        arrived, read = int(lately.get((hub, "IncomingMessages"), 0)), int(lately.get((hub, "OutgoingMessages"), 0))
+        before = int(earlier.get((hub, "IncomingMessages"), 0))
         if hub not in there:
             lines.append((route, OFF, f"There is no hub {hub}" + (": no table is sent" if hub == "evh-sentinel" else "")))
+        elif not arrived and before:
+            lines.append((route, LOOK, f"{hub}: nothing has arrived for {quiet_for} hours, and {before:,} did in the two days before"))
         elif not arrived:
-            lines.append((route, LOOK if hub == "evh-defender" else QUIET, f"{hub}: nothing arrived in the last {quiet_for} hours"))
+            lines.append((route, QUIET, f"{hub}: nothing has arrived in two days"))
         elif not read:
             lines.append((route, LOOK, f"{hub}: {arrived:,} arrived in the last {quiet_for} hours and none was read"))
         else:
