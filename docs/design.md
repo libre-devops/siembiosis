@@ -376,6 +376,10 @@ by hand.
   Splunk from Sentinel's hub. Nothing had connected that workspace to the Defender portal, so Sentinel
   made the incident itself and Graph never held it. The command ended with 1, and now says why at once
   where it used to wait.
+- **A destroy of everything stopped at a rule, and now does not.** `ldo-siem destroy all` took that
+  estate down as far as [04-to-sentinel](../stacks/04-to-sentinel/README.md), where Azure would not
+  delete the rule the server's agent fetched while the server was still on it. `destroy` now takes the
+  test server off that rule first, and the same command then took down the rest.
 
 ## Still to prove
 
