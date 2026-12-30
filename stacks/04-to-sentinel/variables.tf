@@ -98,6 +98,13 @@ variable "splunk_server_ids" {
   }
 }
 
+variable "sync_back" {
+  description = "Set to true to send a change that somebody makes to an incident in Splunk back to Microsoft Sentinel, so that incidents are kept in step both ways. A second Logic App takes the change from Splunk's webhook and may read and change incidents in the one workspace. Whoever applies this stack must then be an Owner of the resource group 01-platform built, since the Logic App's role is made here. Left out, Microsoft Sentinel leads and Splunk follows, and nothing here can change an incident."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "test_server_enabled" {
   description = "Set to true when 02-splunk is applied in this environment. The address its server calls from is then found by name, and may call the webhook along with splunk_ip_addresses."
   type        = bool

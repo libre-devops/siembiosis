@@ -21,16 +21,29 @@ def azure(server=NEW, applies=0, rule=True, blobs=(), more=()):
 
     def on_server(command):
         script = command[command.index("--scripts") + 1]
-        return f"Enable succeeded: \n[stdout]\n{server if 'crt.pem' in script else 'restarting'}\n[stderr]\n"
+        said = server if "crt.pem" in script else "200" if "is_scheduled" in script else "restarting"
+        return f"Enable succeeded: \n[stdout]\n{said}\n[stderr]\n"
 
+    # What a test adds comes first: the words of a wider answer below are in many an address.
     return support.Azure(
+        *more,
         (("vm", "run-command", "invoke"), on_server),
         (("resource", "list"), ["/subscriptions/x/dcr"] if rule else support.Refuse("(ResourceGroupNotFound) Resource group could not be found.")),
         (("storage", "blob", "list"), list(blobs)),
         (("storage", "blob", "upload"), {}),
-        *more,
         applies=applies,
     )
+
+
+# The Logic App that changes incidents, where it is built, and the address it gives Splunk.
+ADDRESS = "https://prod-00.uksouth.logic.azure.com:443/workflows/abc/triggers/When_Splunk_changes_an_incident/paths/invoke?sig=secret"
+CHANGES = ((("--method get", "Microsoft.Logic/workflows/", "-incidents-004?api-version"), "logic-sym-uks-dev-incidents-004"), (("rest", "When_Splunk_changes_an_incident/listCallbackUrl"), ADDRESS))
+
+
+def told(played):
+    """What the test server's Splunk was told about sending changes back: on or off, and whether with the address."""
+    scripts = [played.argument(command, "--scripts") for command in played.asked if "run-command" in command]
+    return [("on" if "is_scheduled=1" in script else "off", ADDRESS in script) for script in scripts if "is_scheduled" in script]
 
 
 def ran(played):
@@ -336,6 +349,67 @@ class Stacks(support.Estate):
             self.assertNotIn("Took", self.ldo_siem("destroy", azure=played))
             self.assertEqual(ran(played), [("destroy", "all")])
             self.assertEqual(self.kept()["azure_monitor_agent_enabled"], True)
+
+    def test_sync_back_has_the_test_server_send_its_changes_once_everything_is_applied(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "sync_back", "true")
+        played = azure(more=CHANGES)
+        printed = self.ldo_siem("apply", azure=played)
+        self.assertEqual(told(played), [("on", True)])
+        self.assertIn("Splunk on vm-app-sym-uks-dev-002 sends each change made to an incident there to logic-sym-uks-dev-incidents-004", printed)
+        # The address is a secret, and the search is switched on only after the Logic App is built.
+        self.assertNotIn("sig=", printed + self.said)
+        last = [index for index, command in enumerate(played.asked) if "is_scheduled" in " ".join(command)][0]
+        self.assertEqual(last, len(played.asked) - 1)
+        self.assertEqual(played.applied[-1][2]["sync_back"], "true")
+
+    def test_without_sync_back_the_test_server_is_told_nothing(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        played = azure()
+        self.assertNotIn("an incident there", self.ldo_siem("apply", azure=played))
+        self.assertEqual(told(played), [])
+
+    def test_sync_back_taken_away_stops_the_test_server_sending(self):
+        # The Logic App is there from an apply before, and sync_back is no longer kept.
+        self.ldo_siem("set", "test_server_enabled", "true")
+        played = azure(more=CHANGES)
+        printed = self.ldo_siem("apply", azure=played)
+        self.assertEqual(told(played), [("off", False)])
+        self.assertIn("sends no change back: the search SIEMbiosis: send changes to Microsoft Sentinel is off its schedule", printed)
+        self.assertFalse(any("listCallbackUrl" in " ".join(command) for command in played.asked))
+
+    def test_the_stack_alone_is_followed_by_the_test_server_too(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "sync_back", "true")
+        played = azure(more=CHANGES)
+        self.ldo_siem("apply", "to-sentinel", azure=played)
+        self.assertEqual((ran(played), told(played)), ([("apply", "04-to-sentinel")], [("on", True)]))
+        # A destroy of it takes the Logic App away, whatever sync_back says, so Splunk is stopped.
+        played = azure(more=CHANGES)
+        self.ldo_siem("destroy", "to-sentinel", azure=played)
+        self.assertEqual((ran(played), told(played)), ([("destroy", "04-to-sentinel")], [("off", False)]))
+        # A run that failed leaves Splunk as it was, and so does a plan.
+        played = azure(more=CHANGES, applies=1)
+        self.ldo_siem("apply", "to-sentinel", azure=played)
+        self.ldo_siem("plan", "to-sentinel", azure=played)
+        self.assertEqual(told(played), [])
+
+    def test_without_a_test_server_splunk_is_somebody_elses_to_tell(self):
+        self.ldo_siem("set", "sync_back", "true")
+        played = azure(more=CHANGES)
+        self.ldo_siem("apply", azure=played)
+        self.ldo_siem("apply", "to-sentinel", azure=played)
+        self.assertEqual((played.asked, played.applied[0][2]["sync_back"]), ([], "true"))
+
+    def test_sync_back_takes_both_directions(self):
+        self.ldo_siem("set", "sync_back", "true")
+        for way in ("pull", "push"):
+            self.ldo_siem("set", "direction", way)
+            with self.assertRaisesRegex(SystemExit, f"sync_back is true, and direction is {way}"):
+                self.ldo_siem("plan", azure=azure())
+        self.ldo_siem("unset", "direction")
+        self.ldo_siem("plan", azure=azure())
+        self.assertEqual(self.ended, 0)
 
 
 if __name__ == "__main__":

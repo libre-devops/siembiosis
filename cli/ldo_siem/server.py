@@ -11,8 +11,9 @@ them beside the stacks, where git ignores them, and upload takes them to the ser
     mdatp_onboard.json         Microsoft Defender's onboarding file
 
 It also packs the app that writes Splunk's events for Microsoft Sentinel, from 04-to-sentinel, unless the
-direction is pull. Only a file that differs from what the account holds is sent, and nothing is ever
-deleted there. When Splunk's files changed and Splunk is running, it is restarted with them.
+direction is pull, and the app that keeps Sentinel's incidents in step, from 03-to-splunk, unless it is
+push. Only a file that differs from what the account holds is sent, and nothing is ever deleted there.
+When Splunk's files changed and Splunk is running, it is restarted with them.
 
 `ldo-siem apply all` does this itself once 02-splunk is applied, so a server built from nothing starts
 with everything. The account lets through the addresses in admin_ip_rules and no others.
@@ -28,9 +29,10 @@ import tarfile
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
-from ldo_siem import estate, terraform
+from ldo_siem import estate, terraform, webhook
 
 # Who to ask for this machine's public address. LibreDevOpsHelpers asks the same, for the state account.
 ADDRESS = "https://checkip.amazonaws.com"
@@ -42,6 +44,24 @@ EVENTS_APP = ("04-to-sentinel", "splunk-server", "siembiosis_events")
 # The app that keeps each Sentinel incident's latest state in a lookup, and where it reads the rows
 # from when the add-on's input writes to an index other than main.
 INCIDENTS_APP = ("03-to-splunk", "splunk-server", "siembiosis_incidents")
+# The search in that app that sends a change made in Splunk back, and how the server is told to switch
+# it on or off. Splunk may be starting again with a new app, so the server asks until Splunk answers.
+SENDS = "SIEMbiosis: send changes to Microsoft Sentinel"
+SEND_BACK = """set -eu
+umask 077
+config=$(mktemp -p /run/siembiosis)
+address=$(mktemp -p /run/siembiosis)
+trap 'rm -f "$config" "$address"' EXIT
+printf 'user = "admin:%s"\\n' "$(sed -e 's/[\\\\"]/\\\\&/g' /run/siembiosis/splunk.password)" > "$config"
+printf '%s' '{address}' > "$address"
+give_up=$(( $(date +%s) + 420 ))
+while :; do
+  code=$(curl -sk -m 60 -K "$config" -o /dev/null -w '%{{http_code}}' 'https://localhost:8089/servicesNS/nobody/siembiosis_incidents/saved/searches/{search}' -d is_scheduled={scheduled} -d actions=webhook --data-urlencode "action.webhook.param.url@$address" || true)
+  if [ "$code" = 200 ] || [ "$(date +%s)" -ge "$give_up" ]; then break; fi
+  sleep 15
+done
+printf '%s\\n' "$code"
+"""
 INCIDENTS_SOURCE = '[siembiosis_incidents_source]\ndefinition = index={index} sourcetype=mscs:azure:eventhub "SecurityIncident"\n'
 
 AGENT = "azure_monitor_agent_enabled"
@@ -128,6 +148,35 @@ def let_go(workspace):
     if kept.pop(AGENT, None) is not None:
         estate.write_settings(workspace, kept)
     return f"Took {names.server} off the rule {names.events_rule}, which Azure does not delete while a machine is on it. {AGENT} is no longer kept."
+
+
+def changes_built(names):
+    """Whether the Logic App that changes incidents is in Azure, whatever sync_back says now."""
+    try:
+        estate.az("rest", "--method", "get", "--url", f"{webhook.workflow(names, 'incidents')}?api-version={webhook.VERSION}", "--query", "name", "--output", "tsv", text=True)
+    except estate.Refused as refused:
+        if estate.absent(refused):
+            return False
+        raise
+    return True
+
+
+def send_back(workspace, on=True, address=None):
+    """Have the test server's Splunk send its changes to Microsoft Sentinel, or stop it.
+
+    The search that sends them is given the Logic App's address and put on its schedule, or taken off it
+    and left with no address. The address is a secret: it goes to the server in a file only root reads.
+    """
+    names = estate.Names(workspace)
+    address = (address or webhook.address(names, "incidents")).strip() if on else ""
+    if "'" in address or "\n" in address:
+        raise SystemExit("Azure gave an address for the Logic App that cannot be passed on safely. `ldo-siem webhook rotate --for incidents` makes a new one.")
+    answered, complained = estate.on_server(names, SEND_BACK.format(address=address, scheduled=int(on), search=urllib.parse.quote(SENDS, safe="")))
+    if answered != "200":
+        raise SystemExit(f"Splunk on {names.server} did not take the change to the search {SENDS}: HTTP {answered or 'nothing'}. {complained}".rstrip())
+    if on:
+        return f"Splunk on {names.server} sends each change made to an incident there to {names.incidents_logic_app}, every five minutes."
+    return f"Splunk on {names.server} sends no change back: the search {SENDS} is off its schedule."
 
 
 def beside(folder=None):

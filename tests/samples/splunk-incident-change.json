@@ -1,0 +1,23 @@
+{
+  "sid": "scheduler__nobody__siembiosis_incidents__RMD5siembiosis_at_1767225600_1",
+  "search_name": "SIEMbiosis: send changes to Microsoft Sentinel",
+  "app": "siembiosis_incidents",
+  "owner": "nobody",
+  "results_link": "https://splunk.example.com/app/siembiosis_incidents/@go?sid=scheduler__nobody__siembiosis_incidents__RMD5siembiosis_at_1767225600_1",
+  "result": {
+    "change": "6953a9f1c0e2b54d3a0f7e21",
+    "siem": "sentinel",
+    "incident": "0be2a600-10d6-4d82-8000-4d50cc1f13ac",
+    "status": "Closed",
+    "classification": "BenignPositive",
+    "classification_reason": "SuspiciousButExpected",
+    "severity": "Low",
+    "owner": "analyst@example.org",
+    "was_status": "New",
+    "was_classification": "",
+    "was_classification_reason": "",
+    "was_severity": "Informational",
+    "was_owner": "",
+    "asked_by": "analyst"
+  }
+}

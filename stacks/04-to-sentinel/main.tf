@@ -35,16 +35,29 @@ module "logic_app" {
   # A run that fails is then a row in the workspace, which the second rule below looks for.
   diagnostics = { log_analytics_workspace_id = data.azurerm_log_analytics_workspace.sentinel.id }
 
-  workflows = {
-    (local.logic_app_name) = {
-      title      = "HTTP - Splunk alerts to ${replace(local.alert_stream, "Custom-", "")}"
-      definition = local.definition
-      parameters = {
-        logs_ingestion_uri = { type = "String", value = local.logs_ingestion_uri }
+  workflows = merge(
+    {
+      (local.logic_app_name) = {
+        title      = "HTTP - Splunk alerts to ${replace(local.alert_stream, "Custom-", "")}"
+        definition = local.definition
+        parameters = {
+          logs_ingestion_uri = { type = "String", value = local.logs_ingestion_uri }
+        }
+        access_control = { trigger = { allowed_ips = local.callers } }
       }
-      access_control = { trigger = { allowed_ips = local.callers } }
-    }
-  }
+    },
+    # With sync_back, a second one changes an incident as Splunk asks. The same callers and no others.
+    {
+      for name in var.sync_back ? [local.changes_logic_app_name] : [] : name => {
+        title      = "HTTP - Splunk incident changes to Microsoft Sentinel"
+        definition = local.changes_definition
+        parameters = {
+          incidents_uri = { type = "String", value = local.incidents_uri }
+        }
+        access_control = { trigger = { allowed_ips = local.callers } }
+      }
+    },
+  )
 }
 
 # The one thing the Logic App may do: write to the one rule.
@@ -58,6 +71,34 @@ module "logic_app_writes_alerts" {
       principal_ids  = [module.logic_app.identities[local.logic_app_name].principal_id]
       principal_type = "ServicePrincipal"
       role_names     = ["Monitoring Metrics Publisher"]
+    }
+  }
+}
+
+# The one thing the second Logic App may do: read and change incidents, in the one workspace. Microsoft's
+# own role for the work, Microsoft Sentinel Responder, also reads every table and runs playbooks, so the
+# role is made here with the two actions and no more. It is kept in the resource group 01-platform built,
+# which is as low as Azure keeps a role, and given at the workspace.
+module "logic_app_changes_incidents" {
+  source  = "libre-devops/role-assignment/azurerm"
+  version = "~> 5.3"
+
+  role_definitions = {
+    for name in var.sync_back ? [local.incident_role_name] : [] : name => {
+      scope       = data.azurerm_resource_group.platform.id
+      description = "Read and change the incidents of Microsoft Sentinel, and nothing else. SIEMbiosis made it for the Logic App ${local.changes_logic_app_name}, which changes an incident as Splunk asks."
+      permissions = {
+        actions = ["Microsoft.SecurityInsights/incidents/read", "Microsoft.SecurityInsights/incidents/write"]
+      }
+    }
+  }
+
+  role_assignments = {
+    for label in var.sync_back ? ["incidents"] : [] : label => {
+      scope                = data.azurerm_log_analytics_workspace.sentinel.id
+      principal_ids        = [module.logic_app.identities[local.changes_logic_app_name].principal_id]
+      principal_type       = "ServicePrincipal"
+      role_definition_keys = [local.incident_role_name]
     }
   }
 }
@@ -98,7 +139,7 @@ module "analytics_rules" {
     }
   }
 
-  scheduled_alert_rules = {
+  scheduled_alert_rules = merge({
     "Splunk alert not written" = {
       description       = "The Logic App took an alert from Splunk and could not write it to SplunkAlerts_CL, so no incident was raised for it. Open the failed run in the Logic App's run history to see why, then resubmit it."
       query             = local.not_written_query
@@ -110,7 +151,19 @@ module "analytics_rules" {
       event_grouping    = { aggregation_method = "SingleAlert" }
       incident          = { create_incident_enabled = true }
     }
-  }
+    }, {
+    for name in var.sync_back ? ["Splunk incident change not made"] : [] : name => {
+      description       = "Somebody changed an incident in Splunk, and the Logic App could not make the same change in Microsoft Sentinel. Open the failed run in the Logic App's run history to see why. A run that was cancelled is not here: Sentinel's own change stood. Splunk sends a change three times, twenty minutes apart, and then gives up."
+      query             = local.not_changed_query
+      severity          = "Medium"
+      query_frequency   = "PT15M"
+      query_period      = "PT2H"
+      trigger_operator  = "GreaterThan"
+      trigger_threshold = 0
+      event_grouping    = { aggregation_method = "SingleAlert" }
+      incident          = { create_incident_enabled = true }
+    }
+  })
 }
 
 # --- Raw events ------------------------------------------------------------------------------------

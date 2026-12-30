@@ -40,7 +40,17 @@ def direction(workspace):
     chosen = estate.setting(workspace, "direction") or "both"
     if chosen not in LEFT_OUT:
         raise SystemExit(f"direction is {chosen}. It has to be {', '.join(sorted(LEFT_OUT))}: `ldo-siem set direction both`.")
+    if chosen != "both" and sends_back(workspace):
+        raise SystemExit(
+            f"sync_back is true, and direction is {chosen}. A change goes back to Microsoft Sentinel through 04-to-sentinel, about an incident\n"
+            "Splunk learnt of through 03-to-splunk, so it takes both: `ldo-siem set direction both`, or `ldo-siem unset sync_back`."
+        )
     return chosen
+
+
+def sends_back(workspace):
+    """Whether a change made to an incident in Splunk is sent back to Microsoft Sentinel here."""
+    return estate.setting(workspace, "sync_back") == "true"
 
 
 def with_server(workspace):

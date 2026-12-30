@@ -51,6 +51,40 @@ class Webhook(support.Estate):
         self.assertNotIn("sig=", self.said)
         self.assertEqual(azure.applied, [])
 
+    def test_the_address_for_incidents_is_the_second_logic_apps(self):
+        azure = support.Azure(*LogicApp().answers())
+        self.assertEqual(self.ldo_siem("webhook", "show", "--for", "incidents", azure=azure), OLD + "\n")
+        self.assertEqual(
+            azure.argument(azure.asked[0], "--url"),
+            "/subscriptions/{subscriptionId}/resourceGroups/rg-sym-uks-dev-004/providers/Microsoft.Logic/workflows/logic-sym-uks-dev-incidents-004"
+            "/triggers/When_Splunk_changes_an_incident/listCallbackUrl?api-version=2019-05-01",
+        )
+        gone = support.Refuse('ERROR: Not Found({"error":{"code":"ResourceNotFound","message":"The Resource was not found."}})')
+        with self.assertRaisesRegex(SystemExit, "^There is no Logic App logic-sym-uks-dev-incidents-004: 04-to-sentinel is not applied with sync_back$"):
+            self.ldo_siem("webhook", "show", "--for", "incidents", azure=support.Azure((("rest", "listCallbackUrl"), gone)))
+
+    def test_a_new_address_for_incidents_is_given_to_the_test_servers_splunk(self):
+        def on_server(command):
+            return "Enable succeeded: \n[stdout]\n200\n[stderr]\n"
+
+        app = LogicApp()
+        azure = support.Azure(*app.answers(), (("vm", "run-command", "invoke"), on_server))
+        self.assertEqual(self.ldo_siem("webhook", "rotate", "--for", "incidents", azure=azure), NEW + "\n")
+        self.assertIn("/workflows/logic-sym-uks-dev-incidents-004/regenerateAccessKey", azure.argument(azure.asked[1], "--url"))
+        self.assertIn("the Webhook action of the search SIEMbiosis: send changes to Microsoft Sentinel needs it", self.said)
+        # With no test server the Splunk team does it, and nothing is run anywhere.
+        self.assertFalse(any("run-command" in command for command in azure.asked))
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "sync_back", "true")
+        app = LogicApp()
+        azure = support.Azure(*app.answers(), (("vm", "run-command", "invoke"), on_server))
+        self.ldo_siem("webhook", "rotate", "--for", "incidents", azure=azure)
+        (script,) = [azure.argument(command, "--scripts") for command in azure.asked if "run-command" in command]
+        self.assertIn(f"printf '%s' '{NEW}' > \"$address\"", script)
+        self.assertIn("is_scheduled=1", script)
+        self.assertIn("Splunk on vm-app-sym-uks-dev-002 sends each change", self.said)
+        self.assertNotIn("sig=", self.said)
+
     def test_an_address_that_did_not_change_is_reported(self):
         with self.assertRaisesRegex(SystemExit, "the address has not changed"):
             self.ldo_siem("webhook", "rotate", azure=support.Azure(*LogicApp(changes=False).answers()))

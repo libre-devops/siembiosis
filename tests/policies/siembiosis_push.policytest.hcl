@@ -154,3 +154,53 @@ resource "azurerm_role_assignment" "a_sender_writes_to_every_rule_in_the_subscri
     scope                = local.subscription
   }
 }
+
+# What 04-to-sentinel builds with sync_back: a role that reads and changes incidents.
+resource "azurerm_role_definition" "reads_and_changes_incidents" {
+  attrs = {
+    permissions = [{
+      actions      = ["Microsoft.SecurityInsights/incidents/read", "Microsoft.SecurityInsights/incidents/write"]
+      data_actions = []
+    }]
+  }
+}
+
+# A custom role for something else is not this policy's business.
+resource "azurerm_role_definition" "a_role_for_something_else" {
+  attrs = {
+    permissions = [{
+      actions      = ["Microsoft.Storage/storageAccounts/read"]
+      data_actions = ["Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read"]
+    }]
+  }
+}
+
+resource "azurerm_role_definition" "every_action_on_incidents" {
+  expect_failure = true
+  attrs = {
+    permissions = [{
+      actions      = ["Microsoft.SecurityInsights/incidents/*"]
+      data_actions = []
+    }]
+  }
+}
+
+resource "azurerm_role_definition" "incidents_and_the_rules_that_raise_them" {
+  expect_failure = true
+  attrs = {
+    permissions = [{
+      actions      = ["Microsoft.SecurityInsights/incidents/read", "Microsoft.SecurityInsights/incidents/write", "MICROSOFT.SECURITYINSIGHTS/alertRules/write"]
+      data_actions = []
+    }]
+  }
+}
+
+resource "azurerm_role_definition" "incidents_and_the_tables_too" {
+  expect_failure = true
+  attrs = {
+    permissions = [{
+      actions      = ["Microsoft.SecurityInsights/incidents/read", "Microsoft.SecurityInsights/incidents/write"]
+      data_actions = ["Microsoft.OperationalInsights/workspaces/tables/data/read"]
+    }]
+  }
+}
