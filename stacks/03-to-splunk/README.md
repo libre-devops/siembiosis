@@ -146,7 +146,8 @@ a sign-in name, or nothing for nobody. The macro answers with what was asked for
 was: a closed incident needs a classification, and a status has to be one Sentinel has.
 
 The lookup of incidents does not change yet: it says what Sentinel says. The change is kept in a second
-lookup, and shows in the first once Sentinel has made it and sent it back, about ten minutes later:
+lookup, and shows in the first once Sentinel has made it and sent it back. Here that took between
+four and eight minutes from the asking:
 
 ```
 | inputlookup siembiosis_incident_changes
