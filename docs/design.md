@@ -404,6 +404,12 @@ by hand.
   no 1.17.3, it knows a stack by its folder's name without the number, and the state account was once
   slower to let the runner in than the action waits. The workflow now installs Terraform as CI does,
   names the stacks that way and waits 75 seconds.
+- **Splunk followed Sentinel through a close.** With the app
+  [siembiosis_incidents](../stacks/03-to-splunk/README.md#incidents-kept-in-step) on the server, one run
+  of its search by hand put the day's seven incidents in the lookup. `ldo-siem prove sync` then raised
+  an incident in Sentinel, and the lookup held it as New seven minutes later. It closed the incident in
+  Sentinel as a benign positive, lowered its severity and gave it an owner, and five minutes after that
+  the lookup said the same of all four.
 
 ## Still to prove
 
@@ -416,3 +422,4 @@ by hand.
 - `ldo-siem stream set` and `remove` against a real tenant. `show` has run against one, and said that
   Defender streams nothing out of it. The tests of the other two play Azure.
 - An estate with `direction` set to `pull`, read by a Splunk. Its hub was read as Splunk would.
+- The app for incidents on a Splunk that is not the test server, or reading an index other than `main`.
