@@ -1,4 +1,6 @@
-# Anyone may read the lookup, from any app. Only an admin changes what is here.
+# Anyone may read the lookups, from any app. Only an admin changes what is here, which with the search
+# that sends changes switched on is also who may ask for a change to an incident. To let a role of
+# analysts ask, give it write on collections/siembiosis_incident_changes in local.meta.
 []
 access = read : [ * ], write : [ admin, sc_admin ]
 

@@ -1,5 +1,6 @@
-// Runs of the Logic App that ended without writing Splunk's alert. They are read from its own runtime
-// logs, so a run that dies early shows here as well. Cancelled is left out: somebody chose that.
+// Runs of one Logic App that ended without doing what Splunk asked. They are read from its own runtime
+// logs, so a run that dies early shows here as well. Cancelled is left out: somebody chose that, or the
+// Logic App did, where Sentinel's own change stands.
 //
 // The empty datatable gives the query its columns while no Logic App has logged to the workspace yet.
 // It looks back further than it runs, and takes what arrived since the last run, so that a late log is
@@ -19,4 +20,4 @@ LogicAppRuns
     RunId = resource_runId_s,
     Status = status_s,
     ErrorCode = error_code_s,
-    SearchId = correlation_clientTrackingId_s
+    ${tracked} = correlation_clientTrackingId_s

@@ -30,11 +30,23 @@ locals {
     local.alert_stream,
   )
 
+  # The Logic App that changes an incident as Splunk asks, which is built with sync_back alone. It reads
+  # and writes one address: the incidents of the one workspace.
+  changes_logic_app_name = "logic-${var.short}-${var.loc}-${local.env}-incidents-004"
+  changes_definition     = file("${path.module}/workflows/splunk-incident-change.json")
+  incidents_uri          = "https://management.azure.com${data.azurerm_log_analytics_workspace.sentinel.id}/providers/Microsoft.SecurityInsights/incidents"
+
+  # Its role. A tenant holds one custom role of a name, so the name holds the workspace's, and four
+  # letters worked out from the subscription as 03-to-splunk works them out.
+  unique             = join("", [for i in range(4) : substr("abcdefghijklmnop", parseint(substr(sha256(data.azurerm_client_config.current.subscription_id), i, 1), 16), 1)])
+  incident_role_name = "SIEMbiosis: change incidents in ${local.workspace_name} (${local.unique})"
+
   # Every alert's name starts with this. By the name, and by its address in Defender, the query knows an
   # incident that Splunk read back, and passes over it.
   alert_name_prefix = "Splunk: "
   alert_query       = templatefile("${path.module}/queries/splunk-alert.kql.tftpl", { alert_name_prefix = local.alert_name_prefix })
-  not_written_query = templatefile("${path.module}/queries/splunk-alert-not-written.kql.tftpl", { logic_app_name = local.logic_app_name })
+  not_written_query = templatefile("${path.module}/queries/logic-app-run-failed.kql.tftpl", { logic_app_name = local.logic_app_name, tracked = "SearchId" })
+  not_changed_query = templatefile("${path.module}/queries/logic-app-run-failed.kql.tftpl", { logic_app_name = local.changes_logic_app_name, tracked = "Change" })
 
   # Splunk's raw events. The columns of the table are 01-platform's.
   events_rule_name    = "dcr-${var.short}-${var.loc}-${local.env}-004"

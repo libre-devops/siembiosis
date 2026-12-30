@@ -13,6 +13,11 @@ mock_provider "azurerm" {
 }
 
 override_data {
+  target = data.azurerm_resource_group.platform
+  values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-001", name = "rg-sym-uks-default-001" }
+}
+
+override_data {
   target = data.azurerm_log_analytics_workspace.sentinel
   values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-001/providers/Microsoft.OperationalInsights/workspaces/log-sym-uks-default-001" }
 }
@@ -366,5 +371,113 @@ run "the_rule_fills_the_table_01_platform_makes" {
       alltrue([for name in keys(jsondecode(line)) : contains(keys(local.event_properties), name)])
     ])
     error_message = "The rule declares every property Splunk writes; one it does not know is dropped without a word."
+  }
+}
+
+# Microsoft Sentinel leads and Splunk follows, unless sync_back says both ways.
+run "nothing_here_can_change_an_incident_until_sync_back_says_so" {
+  command = plan
+
+  assert {
+    condition     = keys(module.logic_app.ids) == ["logic-sym-uks-default-004"]
+    error_message = "The one Logic App is the one that takes alerts."
+  }
+
+  assert {
+    condition     = length(module.logic_app_changes_incidents.role_definitions) == 0 && length(module.logic_app_changes_incidents.role_assignments) == 0
+    error_message = "No role is made and none is given."
+  }
+
+  assert {
+    condition     = output.incidents_logic_app_id == null && output.splunk_settings.incidents_webhook_allow_list == null
+    error_message = "There is no second webhook to tell the Splunk team about."
+  }
+}
+
+run "sync_back_builds_a_logic_app_that_changes_incidents_in_the_one_workspace" {
+  command = plan
+
+  variables {
+    sync_back           = true
+    splunk_ip_addresses = ["203.0.113.10"]
+  }
+
+  assert {
+    condition     = toset(keys(module.logic_app.ids)) == toset(["logic-sym-uks-default-004", "logic-sym-uks-default-incidents-004"])
+    error_message = "A second Logic App is built, under a name ldo-siem knows too."
+  }
+
+  assert {
+    condition     = local.incidents_uri == "https://management.azure.com${data.azurerm_log_analytics_workspace.sentinel.id}/providers/Microsoft.SecurityInsights/incidents"
+    error_message = "It is given the incidents of the workspace 01-platform built, and no other address."
+  }
+
+  assert {
+    condition     = keys(module.logic_app_changes_incidents.role_definitions) == [local.incident_role_name] && strcontains(local.incident_role_name, "log-sym-uks-default-001")
+    error_message = "Its role is made here, and named for the workspace, since a tenant holds one custom role of a name."
+  }
+
+  assert {
+    condition     = tolist(module.logic_app_changes_incidents.scopes) == tolist([data.azurerm_log_analytics_workspace.sentinel.id])
+    error_message = "The role is given at the workspace, not at a resource group or a subscription."
+  }
+
+  assert {
+    condition     = toset(keys(module.analytics_rules.scheduled_alert_rules)) == toset(["Splunk alert not written", "Splunk incident change not made"])
+    error_message = "A rule says when a change from Splunk was not made."
+  }
+
+  assert {
+    condition     = strcontains(local.not_changed_query, "resource_workflowName_s =~ \"logic-sym-uks-default-incidents-004\"") && strcontains(local.not_changed_query, "Change = correlation_clientTrackingId_s")
+    error_message = "That rule watches the second Logic App, and names the change by the key Splunk gave it."
+  }
+}
+
+run "a_change_is_made_only_while_sentinel_says_what_splunk_saw" {
+  command = plan
+
+  assert {
+    condition     = keys(jsondecode(local.changes_definition).triggers) == ["When_Splunk_changes_an_incident"]
+    error_message = "`ldo-siem webhook show --for incidents` asks for the address of the trigger by this name."
+  }
+
+  # An incident's id goes into the address that is read and written. Azure takes no pattern in a trigger's
+  # schema, so the id is held to a GUID's length there, and encoded where it is used.
+  assert {
+    condition     = jsondecode(local.changes_definition).triggers.When_Splunk_changes_an_incident.inputs.schema.properties.result.properties.incident == { type = "string", minLength = 36, maxLength = 36 } && jsondecode(local.changes_definition).triggers.When_Splunk_changes_an_incident.operationOptions == "EnableSchemaValidation"
+    error_message = "The trigger refuses a change whose incident is not as long as a GUID, before a run starts."
+  }
+
+  assert {
+    condition     = length(regexall("pattern", local.changes_definition)) == 0
+    error_message = "Azure refuses a Logic App whose trigger's schema holds a pattern."
+  }
+
+  assert {
+    condition = alltrue([
+      for action in [jsondecode(local.changes_definition).actions.Read_the_incident, jsondecode(local.changes_definition).actions.If_Sentinel_does_not_say_it_already.actions.If_Sentinel_still_says_what_Splunk_saw.actions.Change_the_incident] :
+      action.inputs.authentication == { type = "ManagedServiceIdentity", audience = "https://management.azure.com" } && action.inputs.uri == "@{parameters('incidents_uri')}/@{encodeUriComponent(triggerBody()?['result']?['incident'])}"
+    ])
+    error_message = "The Logic App reads and writes as its own identity, with no secret, and only one step below the one address."
+  }
+
+  assert {
+    condition     = jsondecode(local.changes_definition).actions.If_Sentinel_does_not_say_it_already.actions.If_Sentinel_still_says_what_Splunk_saw.expression == { equals = ["@outputs('What_each_side_says')?['sentinel']", "@outputs('What_each_side_says')?['saw']"] }
+    error_message = "Sentinel leads: its own change stands where it was made after Splunk last looked."
+  }
+
+  assert {
+    condition     = jsondecode(local.changes_definition).actions.If_Sentinel_does_not_say_it_already.actions.If_Sentinel_still_says_what_Splunk_saw.else.actions.Leave_it_as_Sentinel_has_it.inputs.runStatus == "Cancelled"
+    error_message = "A change that Sentinel's own overtook is not a failure, so the rule for failed runs passes over it."
+  }
+
+  assert {
+    condition     = jsondecode(local.changes_definition).actions.If_Sentinel_does_not_say_it_already.actions.If_Sentinel_still_says_what_Splunk_saw.actions.Change_the_incident.inputs.body.etag == "@body('Read_the_incident')?['etag']"
+    error_message = "The incident is written with the etag it was read with, so a change made in between is not written over."
+  }
+
+  assert {
+    condition     = toset(keys(jsondecode(file("../../tests/samples/splunk-incident-change.json")).result)) == toset(keys(jsondecode(local.changes_definition).triggers.When_Splunk_changes_an_incident.inputs.schema.properties.result.properties))
+    error_message = "The sample change has the properties Splunk's search sends, and the trigger knows each of them."
   }
 }

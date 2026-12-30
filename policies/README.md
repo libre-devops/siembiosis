@@ -39,6 +39,7 @@ what writes to Microsoft Sentinel may write to one rule and no more.
 | `siembiosis_alert_callers_are_listed` | Each `Microsoft.Logic/workflows` written with `azapi_resource` that something calls | `accessControl.triggers.allowedCallerIpAddresses`, set |
 | `siembiosis_alert_callers_are_not_everyone` | The same | No `addressRange` there that ends in `/0` |
 | `siembiosis_writers_write_to_one_rule` | Each assignment of `Monitoring Metrics Publisher` | A `scope` that is one data collection rule, and nothing wider |
+| `siembiosis_incident_role_changes_incidents_alone` | Each `azurerm_role_definition` that names Microsoft Sentinel | `Microsoft.SecurityInsights/incidents/read` and `.../write` in `actions`, nothing else there, and no `data_actions` |
 
 ## Where they run
 

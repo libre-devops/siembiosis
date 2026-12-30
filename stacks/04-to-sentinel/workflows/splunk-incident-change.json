@@ -1,0 +1,261 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "incidents_uri": {
+      "type": "String"
+    }
+  },
+  "triggers": {
+    "When_Splunk_changes_an_incident": {
+      "type": "Request",
+      "kind": "Http",
+      "description": "Splunk's webhook posts here, once for each change somebody asked for in Splunk. A body that is not such a change gets a 400 and starts no run; a change gets a 202 at once, since Splunk does not wait.",
+      "inputs": {
+        "method": "POST",
+        "schema": {
+          "type": "object",
+          "required": [
+            "sid",
+            "result"
+          ],
+          "properties": {
+            "sid": {
+              "type": "string",
+              "minLength": 1
+            },
+            "result": {
+              "type": "object",
+              "required": [
+                "change",
+                "siem",
+                "incident",
+                "status",
+                "severity",
+                "was_status",
+                "was_severity"
+              ],
+              "properties": {
+                "change": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "siem": {
+                  "type": "string",
+                  "enum": [
+                    "sentinel"
+                  ]
+                },
+                "incident": {
+                  "type": "string",
+                  "minLength": 36,
+                  "maxLength": 36
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "New",
+                    "Active",
+                    "Closed"
+                  ]
+                },
+                "classification": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "BenignPositive",
+                    "FalsePositive",
+                    "TruePositive",
+                    "Undetermined"
+                  ]
+                },
+                "classification_reason": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "SuspiciousActivity",
+                    "SuspiciousButExpected",
+                    "IncorrectAlertLogic",
+                    "InaccurateData"
+                  ]
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "Informational",
+                    "Low",
+                    "Medium",
+                    "High"
+                  ]
+                },
+                "owner": {
+                  "type": "string",
+                  "maxLength": 320
+                },
+                "was_status": {
+                  "type": "string",
+                  "enum": [
+                    "New",
+                    "Active",
+                    "Closed"
+                  ]
+                },
+                "was_classification": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "BenignPositive",
+                    "FalsePositive",
+                    "TruePositive",
+                    "Undetermined"
+                  ]
+                },
+                "was_classification_reason": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "SuspiciousActivity",
+                    "SuspiciousButExpected",
+                    "IncorrectAlertLogic",
+                    "InaccurateData"
+                  ]
+                },
+                "was_severity": {
+                  "type": "string",
+                  "enum": [
+                    "Informational",
+                    "Low",
+                    "Medium",
+                    "High"
+                  ]
+                },
+                "was_owner": {
+                  "type": "string",
+                  "maxLength": 320
+                },
+                "asked_by": {
+                  "type": "string",
+                  "maxLength": 320
+                }
+              }
+            }
+          }
+        }
+      },
+      "operationOptions": "EnableSchemaValidation",
+      "correlation": {
+        "clientTrackingId": "@{coalesce(triggerBody()?['result']?['change'], 'refused')}"
+      }
+    }
+  },
+  "actions": {
+    "Read_the_incident": {
+      "type": "Http",
+      "description": "Reads the incident as Microsoft Sentinel has it now, as the Logic App's managed identity. The incident's id is 36 characters, and goes into the address as one part of the path and no more, whatever it holds. An incident of another workspace is not found, and the run fails there.",
+      "inputs": {
+        "method": "GET",
+        "uri": "@{parameters('incidents_uri')}/@{encodeUriComponent(triggerBody()?['result']?['incident'])}",
+        "queries": {
+          "api-version": "2024-09-01"
+        },
+        "authentication": {
+          "type": "ManagedServiceIdentity",
+          "audience": "https://management.azure.com"
+        }
+      },
+      "runAfter": {}
+    },
+    "What_each_side_says": {
+      "type": "Compose",
+      "description": "The four things kept in step, as one line each: what Sentinel says now, what Splunk saw when the change was asked for, and what Splunk wants. An owner is a sign-in name in lower case, as Splunk keeps it, and a closing reason belongs to a closed incident alone.",
+      "inputs": {
+        "sentinel": "@{join(createArray(coalesce(body('Read_the_incident')?['properties']?['status'], ''), coalesce(body('Read_the_incident')?['properties']?['classification'], ''), coalesce(body('Read_the_incident')?['properties']?['classificationReason'], ''), coalesce(body('Read_the_incident')?['properties']?['severity'], ''), toLower(trim(coalesce(body('Read_the_incident')?['properties']?['owner']?['userPrincipalName'], body('Read_the_incident')?['properties']?['owner']?['email'], '')))), '|')}",
+        "saw": "@{join(createArray(coalesce(triggerBody()?['result']?['was_status'], ''), coalesce(triggerBody()?['result']?['was_classification'], ''), coalesce(triggerBody()?['result']?['was_classification_reason'], ''), coalesce(triggerBody()?['result']?['was_severity'], ''), toLower(trim(coalesce(triggerBody()?['result']?['was_owner'], '')))), '|')}",
+        "wants": "@{join(createArray(coalesce(triggerBody()?['result']?['status'], ''), coalesce(if(equals(triggerBody()?['result']?['status'], 'Closed'), triggerBody()?['result']?['classification'], ''), ''), coalesce(if(equals(triggerBody()?['result']?['status'], 'Closed'), triggerBody()?['result']?['classification_reason'], ''), ''), coalesce(triggerBody()?['result']?['severity'], ''), toLower(trim(coalesce(triggerBody()?['result']?['owner'], '')))), '|')}"
+      },
+      "runAfter": {
+        "Read_the_incident": [
+          "Succeeded"
+        ]
+      }
+    },
+    "If_Sentinel_does_not_say_it_already": {
+      "type": "If",
+      "description": "Splunk sends a change again until it sees it in what Sentinel sends back, so the same change can arrive twice. The second time there is nothing to do.",
+      "expression": {
+        "not": {
+          "equals": [
+            "@outputs('What_each_side_says')?['sentinel']",
+            "@outputs('What_each_side_says')?['wants']"
+          ]
+        }
+      },
+      "actions": {
+        "If_Sentinel_still_says_what_Splunk_saw": {
+          "type": "If",
+          "description": "Sentinel leads. A change from Splunk is made only while Sentinel still says what Splunk saw when the change was asked for.",
+          "expression": {
+            "equals": [
+              "@outputs('What_each_side_says')?['sentinel']",
+              "@outputs('What_each_side_says')?['saw']"
+            ]
+          },
+          "actions": {
+            "The_owner_Splunk_wants": {
+              "type": "Compose",
+              "description": "The owner as Sentinel has it where Splunk asks for no other, nobody where Splunk says nobody, and otherwise the sign-in name Splunk gives, which Sentinel looks up.",
+              "inputs": "@if(equals(toLower(trim(coalesce(triggerBody()?['result']?['owner'], ''))), toLower(trim(coalesce(body('Read_the_incident')?['properties']?['owner']?['userPrincipalName'], body('Read_the_incident')?['properties']?['owner']?['email'], '')))), body('Read_the_incident')?['properties']?['owner'], if(empty(trim(coalesce(triggerBody()?['result']?['owner'], ''))), json('{\"objectId\":null,\"userPrincipalName\":null,\"email\":null,\"assignedTo\":null,\"ownerType\":null}'), setProperty(json('{}'), 'userPrincipalName', trim(triggerBody()?['result']?['owner']))))",
+              "runAfter": {}
+            },
+            "Change_the_incident": {
+              "type": "Http",
+              "description": "Writes the incident back as it was read, with the four things Splunk wants in place of Sentinel's. The etag is the one that was read, so a change made in Sentinel in between is not written over: Sentinel refuses this one, the run fails, and Splunk sends the change again.",
+              "inputs": {
+                "method": "PUT",
+                "uri": "@{parameters('incidents_uri')}/@{encodeUriComponent(triggerBody()?['result']?['incident'])}",
+                "queries": {
+                  "api-version": "2024-09-01"
+                },
+                "headers": {
+                  "Content-Type": "application/json"
+                },
+                "body": {
+                  "etag": "@body('Read_the_incident')?['etag']",
+                  "properties": "@setProperty(setProperty(setProperty(setProperty(setProperty(setProperty(body('Read_the_incident')?['properties'], 'status', triggerBody()?['result']?['status']), 'severity', triggerBody()?['result']?['severity']), 'classification', if(and(equals(triggerBody()?['result']?['status'], 'Closed'), not(empty(triggerBody()?['result']?['classification']))), triggerBody()?['result']?['classification'], null)), 'classificationReason', if(and(equals(triggerBody()?['result']?['status'], 'Closed'), not(empty(triggerBody()?['result']?['classification_reason']))), triggerBody()?['result']?['classification_reason'], null)), 'classificationComment', if(equals(triggerBody()?['result']?['status'], 'Closed'), if(equals(body('Read_the_incident')?['properties']?['status'], 'Closed'), body('Read_the_incident')?['properties']?['classificationComment'], concat('Closed in Splunk', if(empty(triggerBody()?['result']?['asked_by']), '', concat(' by ', triggerBody()?['result']?['asked_by'])), '.')), null)), 'owner', outputs('The_owner_Splunk_wants'))"
+                },
+                "authentication": {
+                  "type": "ManagedServiceIdentity",
+                  "audience": "https://management.azure.com"
+                }
+              },
+              "runAfter": {
+                "The_owner_Splunk_wants": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "else": {
+            "actions": {
+              "Leave_it_as_Sentinel_has_it": {
+                "type": "Terminate",
+                "description": "Somebody changed the incident in Sentinel after Splunk last saw it. Sentinel's change stands, and the run ends as cancelled, which is not a failure.",
+                "inputs": {
+                  "runStatus": "Cancelled"
+                },
+                "runAfter": {}
+              }
+            }
+          },
+          "runAfter": {}
+        }
+      },
+      "runAfter": {
+        "What_each_side_says": [
+          "Succeeded"
+        ]
+      }
+    }
+  },
+  "outputs": {}
+}

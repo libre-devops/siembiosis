@@ -1,7 +1,8 @@
-# SIEMbiosis's third boundary: what Splunk pushes to takes calls from Splunk and from nobody else, and what
-# writes to Microsoft Sentinel may write to one rule and no more. In an HCP Terraform or Terraform
-# Enterprise policy set these check every Microsoft.Logic/workflows written with azapi_resource and every
-# role assignment in a plan, whichever module or resource block it comes from.
+# SIEMbiosis's third boundary: what Splunk pushes to takes calls from Splunk and from nobody else, what
+# writes to Microsoft Sentinel may write to one rule and no more, and what changes an incident as Splunk
+# asks may change incidents and nothing else. In an HCP Terraform or Terraform Enterprise policy set these
+# check every Microsoft.Logic/workflows written with azapi_resource, every role assignment and every
+# custom role in a plan, whichever module or resource block it comes from.
 policy {
   required_providers {
     azurerm = {
@@ -62,5 +63,24 @@ resource_policy "azurerm_role_assignment" "siembiosis_writers_write_to_one_rule"
     # after the apply.
     condition     = core::contains_substring(core::lower(attrs.scope), "/providers/microsoft.insights/datacollectionrules/")
     error_message = "Set scope to one data collection rule, not to a resource group or a subscription, so that what sends Splunk's alerts or events can write to that rule's table and nothing else."
+  }
+}
+
+resource_policy "azurerm_role_definition" "siembiosis_incident_role_changes_incidents_alone" {
+  enforcement_level = "advisory"
+
+  locals {
+    # Azure compares actions without case. A role with no permissions block has none.
+    actions = [for action in core::try(attrs.permissions[0].actions, []) : core::lower(action)]
+    data    = core::try(attrs.permissions[0].data_actions, [])
+    allowed = ["microsoft.securityinsights/incidents/read", "microsoft.securityinsights/incidents/write"]
+  }
+
+  # Only a custom role that names Microsoft Sentinel. Any other role is not this policy's business.
+  filter = core::anytrue([for action in local.actions : core::startswith(action, "microsoft.securityinsights/")])
+
+  enforce {
+    condition     = core::alltrue([for action in local.actions : core::contains(local.allowed, action)]) && core::anytrue([for action in local.data : true]) == false
+    error_message = "Set permissions.actions to Microsoft.SecurityInsights/incidents/read and Microsoft.SecurityInsights/incidents/write and nothing else, with no data_actions. What changes an incident as Splunk asks must not be able to read tables, run playbooks, change rules or delete incidents, and a wildcard lets it."
   }
 }

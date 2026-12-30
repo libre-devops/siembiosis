@@ -61,7 +61,21 @@ def operate(workspace, operation, stack="all"):
         return apply_with_the_server(workspace)
     if operation == "destroy" and terraform.named(stack) in ("all", TO_SENTINEL):
         say(server.let_go(workspace))
-    return terraform.operate(workspace, operation, stack)
+    # The test server's Splunk follows 04-to-sentinel alone too: a destroy of all takes the server with it.
+    follows = operation in ("apply", "destroy") and terraform.named(stack) == TO_SENTINEL and terraform.with_server(workspace)
+    sent = follows and server.changes_built(estate.Names(workspace))
+    ended = terraform.operate(workspace, operation, stack)
+    if follows and not ended:
+        say(sync_back_followed(workspace, sent, going=operation == "destroy"))
+    return ended
+
+
+def sync_back_followed(workspace, sent, going=False):
+    """Have the test server's Splunk send its changes back once the Logic App for them is there, and
+    stop it once that Logic App has gone. Where there never was one, Splunk is left alone."""
+    if terraform.sends_back(workspace) and not going:
+        return server.send_back(workspace)
+    return server.send_back(workspace, on=False) if sent else None
 
 
 def say(*lines):
@@ -86,6 +100,7 @@ def apply_with_the_server(workspace):
             "Install what is missing first, so the apply does not stop there with everything else built."
         )
     after = folders.index(SERVER) + 1
+    sent = TO_SENTINEL in folders and server.changes_built(names)
     # The agent is wanted wherever events go to Sentinel, unless someone has kept it switched off.
     agent = TO_SENTINEL in folders and estate.setting(workspace, server.AGENT) != "false"
     waits = agent and not server.rule_there(names)
@@ -97,6 +112,8 @@ def apply_with_the_server(workspace):
     say(server.supply(workspace), certificate.follow(workspace) if TO_SPLUNK in folders else None)
 
     ended = rest_of(workspace, folders[after:], waits)
+    if not ended and TO_SENTINEL in folders:
+        say(sync_back_followed(workspace, sent))
     if not ended and len(folders) == len(terraform.built()):
         say("Everything is applied. `ldo-siem prove all` sends something through every route and says whether it arrived.")
     return ended

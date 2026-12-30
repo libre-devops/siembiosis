@@ -3,6 +3,11 @@ output "events_rule_id" {
   value       = module.events_rule.data_collection_rule_ids[local.events_rule_name]
 }
 
+output "incidents_logic_app_id" {
+  description = "Resource id of the Logic App that changes an incident as Splunk asks. Null without sync_back."
+  value       = try(module.logic_app.ids[local.changes_logic_app_name], null)
+}
+
 output "logic_app_id" {
   description = "Resource id of the Logic App that takes Splunk's alerts."
   value       = module.logic_app.ids[local.logic_app_name]
@@ -18,6 +23,8 @@ output "splunk_settings" {
   value = {
     trigger            = "For each result"
     webhook_allow_list = try("^${replace(module.logic_app.access_endpoints[local.logic_app_name], ".", "\\.")}/triggers/", null)
+    # The second webhook's, with sync_back: the search that sends changes posts to another Logic App.
+    incidents_webhook_allow_list = try("^${replace(module.logic_app.access_endpoints[local.changes_logic_app_name], ".", "\\.")}/triggers/", null)
   }
 }
 
