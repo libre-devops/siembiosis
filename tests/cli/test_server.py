@@ -168,5 +168,50 @@ class Address(support.Estate):
             self.assertEqual(server.address(), "203.0.113.7")
 
 
+class Power(support.Estate):
+    """Stopping and starting the test server, and what a command says when it finds it stopped."""
+
+    def azure(self, state, *more):
+        return support.Azure(*more, (("vm", "get-instance-view"), state), (("vm deallocate",), ""), (("vm start",), ""))
+
+    def did(self, played):
+        return [command[2] for command in played.asked if command[2] in ("deallocate", "start")]
+
+    def test_stop_gives_the_machine_back_and_says_what_stops_with_it(self):
+        for state in ("PowerState/running", "PowerState/stopped"):
+            played = self.azure(state)
+            printed = self.ldo_siem("server", "stop", azure=played)
+            self.assertEqual(self.did(played), ["deallocate"])
+            self.assertIn("Stopped vm-app-sym-uks-dev-002", printed)
+            self.assertIn("No route carries data while it is stopped", printed)
+            self.assertIn("`ldo-siem server start` starts it", printed)
+
+    def test_start_starts_a_server_that_is_not_running(self):
+        for state in ("PowerState/deallocated", "PowerState/stopped"):
+            played = self.azure(state)
+            self.assertIn("Started vm-app-sym-uks-dev-002", self.ldo_siem("server", "start", azure=played))
+            self.assertEqual(self.did(played), ["start"])
+
+    def test_a_server_that_is_as_asked_already_is_left_alone(self):
+        played = self.azure("PowerState/deallocated")
+        self.assertIn("is stopped already", self.ldo_siem("server", "stop", azure=played))
+        played_too = self.azure("PowerState/running")
+        self.assertIn("is running already", self.ldo_siem("server", "start", azure=played_too))
+        self.assertEqual(self.did(played) + self.did(played_too), [])
+
+    def test_where_there_is_no_test_server_it_says_so(self):
+        for action in ("stop", "start"):
+            with self.assertRaisesRegex(SystemExit, "There is no test server vm-app-sym-uks-dev-002: 02-splunk is not applied here"):
+                self.ldo_siem("server", action)
+
+    def test_a_command_that_asks_a_stopped_server_says_how_to_start_it(self):
+        refused = (("vm", "run-command", "invoke"), support.Refuse("(OperationNotAllowed) The operation requires the VM to be running."))
+        with self.assertRaisesRegex(SystemExit, "vm-app-sym-uks-dev-002 is stopped, so nothing can be asked of it. `ldo-siem server start` starts it"):
+            self.ldo_siem("certificate", "show", azure=self.azure("PowerState/deallocated", refused))
+        # A server that is running and still says no is not called stopped: what Azure said is passed on.
+        with self.assertRaisesRegex(SystemExit, "could not be asked: .OperationNotAllowed"):
+            self.ldo_siem("certificate", "show", azure=self.azure("PowerState/running", refused))
+
+
 if __name__ == "__main__":
     unittest.main()

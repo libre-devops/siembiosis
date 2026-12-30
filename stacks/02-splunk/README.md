@@ -162,8 +162,14 @@ found by its name, so there is no id to copy.
 
 ## Operations
 
-**Reducing cost.** Deallocate the VM between tests with `az vm deallocate`. Start it again before the
-next apply or destroy: Azure rejects a change to a deallocated VM, and the run stops with a 409.
+**Reducing cost.** Stop the server between tests with `./ldo-siem server stop`. It deallocates the VM,
+so Azure charges for the disk only, and everything on the disk is kept. `./ldo-siem server start` starts
+it again, and Splunk starts with it. No route carries data while the server is stopped:
+`./ldo-siem status` reports it, and so do the alerts of
+[05-observability](../05-observability/README.md).
+
+Azure rejects a change to a VM that is not running. An apply or a destroy that changes the server
+therefore starts it first, and reports that it did. A plan starts nothing.
 
 **Adding a file later.** Upload it and restart Splunk with `systemctl restart splunk`, through Azure's
 run command. Splunk Web listens on the VM only, and this stack deploys no means of opening it in a
