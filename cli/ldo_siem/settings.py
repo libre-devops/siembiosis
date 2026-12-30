@@ -83,6 +83,10 @@ def run_with(workspace, command):
         print(f"Settings from {file}: {', '.join(kept)}.", file=sys.stderr)
     if overridden:
         print(f"Set in the environment, so not taken from {file}: {', '.join(overridden)}.", file=sys.stderr)
+    # What was said so far goes out first. Into a file or a pipeline's log it would otherwise wait in a
+    # buffer, and turn up after everything the command wrote.
+    sys.stdout.flush()
+    sys.stderr.flush()
     try:
         return subprocess.run(command, env=passed, check=False).returncode
     except FileNotFoundError as missing:
