@@ -25,6 +25,10 @@ Where 02-splunk's server is in use, `apply all` stops once between the stacks: w
 it asks it for its certificate and keeps that, so the stacks after it give it to Microsoft and set
 Splunk's add-ons up with it. A server that is built again makes a new certificate, and this is what
 carries it on. Nothing signs in to Microsoft with it when Splunk only pushes, so there it is not asked.
+
+Azure changes nothing on a server that is not running. Where the test server was stopped, with
+`ldo-siem server stop` or in the portal, an apply or a destroy that changes it starts it first and says
+so. A plan starts nothing.
 """
 
 import json
@@ -55,8 +59,24 @@ def listed(workspace):
     )
 
 
+def changes_server(workspace, operation, stack):
+    """Whether a run changes something on the test server: its own two stacks, and 04-to-sentinel where
+    its Splunk is told what that stack built. A plan changes nothing."""
+    if operation == "plan":
+        return False
+    folder = terraform.named(stack)
+    if operation == "destroy":
+        folders = terraform.built() if folder == "all" else [folder]
+    else:
+        folders = terraform.chosen(workspace, stack)
+    return any(one in folders for one in terraform.SERVER_STACKS) or (TO_SENTINEL in folders and terraform.with_server(workspace))
+
+
 def operate(workspace, operation, stack="all"):
     """One Terraform operation over a stack or all of them. What it returns is how the run ended."""
+    if changes_server(workspace, operation, stack):
+        # A destroy of everything, or of the server's own stack, leaves no server to charge for.
+        say(server.wake(workspace, stays=not (operation == "destroy" and terraform.named(stack) in ("all", SERVER))))
     if operation == "apply" and terraform.named(stack) == "all" and terraform.with_server(workspace):
         return apply_with_the_server(workspace)
     if operation == "destroy" and terraform.named(stack) in ("all", TO_SENTINEL):

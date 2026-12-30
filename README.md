@@ -212,6 +212,7 @@ Terraform's state. Each stack's README describes when a command is needed, and
 | `./ldo-siem stream show`, `set`, `remove` | Enables or disables Defender's stream of raw events |
 | `./ldo-siem hub read` | Reads an Event Hub as Splunk would, and reports what it holds |
 | `./ldo-siem server upload` | Uploads Splunk's add-ons and licence to the test server, and restarts Splunk when one has changed |
+| `./ldo-siem server stop`, `start` | Stops the test server between tests, so that Azure charges for its disk only, or starts it again. An apply or a destroy that changes a stopped server starts it first |
 | `./ldo-siem pipeline` | Prints the settings and the stacks for a run in GitHub Actions, as the Deploy workflow reads them |
 
 [05-observability](stacks/05-observability/README.md) monitors the same signals continuously and emails

@@ -2,6 +2,8 @@
 
     ldo-siem server upload                  what is beside the stacks
     ldo-siem server upload <file> ...       these files and no others
+    ldo-siem server stop                    stop the server, so that Azure no longer charges for it by the hour
+    ldo-siem server start                   start it again
 
 Splunk's add-ons and licence are never in the repository, and neither is Defender's onboarding file. Put
 them beside the stacks, where git ignores them, and upload takes them to the server's storage account:
@@ -17,6 +19,10 @@ When Splunk's files changed and Splunk is running, it is restarted with them.
 
 `ldo-siem apply all` does this itself once 02-splunk is applied, so a server built from nothing starts
 with everything. The account lets through the addresses in admin_ip_rules and no others.
+
+A server that is stopped keeps its disk, and everything on it, and Splunk starts with it when it is
+started. No route carries data while it is stopped. Azure changes nothing on a server that is not
+running, so an apply or a destroy that changes the server starts it first, and says so.
 """
 
 import base64
@@ -70,6 +76,9 @@ AGENT = "azure_monitor_agent_enabled"
 AZURE = "https://management.azure.com"
 ASSOCIATIONS = "2022-06-01"
 
+# How Azure names the power state of a server that is stopped and whose machine has been given back.
+DEALLOCATED = "PowerState/deallocated"
+
 # A new role or a new address on the account takes a minute or two to apply, and until then it says no.
 PATIENCE_SECONDS = 180
 PAUSE_SECONDS = 15
@@ -120,6 +129,52 @@ def keep_agent(workspace):
         return None
     estate.write_settings(workspace, {**estate.read_settings(workspace), AGENT: True})
     return f"Kept as {AGENT}: true. The rule the agent fetches is there, so 02-splunk puts the agent on the server."
+
+
+def there(names):
+    """The test server's power state, where there is a test server to stop or start."""
+    state = estate.power(names)
+    if state is None:
+        raise SystemExit(f"There is no test server {names.server}: 02-splunk is not applied here.")
+    return state
+
+
+def stop(workspace):
+    """Stop the test server and give its machine back, so that Azure charges for its disk and no more."""
+    names = estate.Names(workspace)
+    if there(names) == DEALLOCATED:
+        return f"{names.server} is stopped already."
+    estate.az("vm", "deallocate", "--resource-group", names.server_group, "--name", names.server, "--output", "none")
+    return (
+        f"Stopped {names.server}. Azure no longer charges for it by the hour: its disk is kept, with everything on it.\n"
+        "No route carries data while it is stopped, and `ldo-siem status` and 05-observability's alerts say so.\n"
+        "`ldo-siem server start` starts it, and so does an apply or a destroy that changes it."
+    )
+
+
+def start(workspace):
+    """Start the test server. Splunk starts with it."""
+    names = estate.Names(workspace)
+    if there(names) == estate.RUNNING:
+        return f"{names.server} is running already."
+    estate.az("vm", "start", "--resource-group", names.server_group, "--name", names.server, "--output", "none")
+    return f"Started {names.server}. Splunk starts with it where its terms were accepted, and takes a few minutes to answer."
+
+
+def wake(workspace, stays=True):
+    """Start the test server where it is there and not running, and say so. Nothing where it runs, or is not there.
+
+    Azure changes nothing on a server that is not running: it refuses to add or remove an extension or a
+    run command, and to run a script. So a run that changes the server would stop part way through.
+    `stays` is whether the server is still there when the run has ended, and so is charged for again.
+    """
+    names = estate.Names(workspace)
+    state = estate.power(names)
+    if state in (None, estate.RUNNING):
+        return None
+    estate.az("vm", "start", "--resource-group", names.server_group, "--name", names.server, "--output", "none")
+    said = f"Started {names.server}, which was {state.partition('/')[2]}: Azure changes nothing on a server that is not running."
+    return f"{said} It is charged for by the hour again, and `ldo-siem server stop` stops it." if stays else said
 
 
 def let_go(workspace):
@@ -326,10 +381,14 @@ def supply(workspace, files=()):
 
 def register(commands, shared):
     server = commands.add_parser(
-        "server", parents=[shared], help="give the test server Splunk's files", description=__doc__.partition("\n\n")[2],
+        "server", parents=[shared], help="give the test server Splunk's files, and stop or start it", description=__doc__.partition("\n\n")[2],
         formatter_class=__import__("argparse").RawDescriptionHelpFormatter,
     )
     actions = server.add_subparsers(dest="action", required=True, metavar="<action>")
     upload = actions.add_parser("upload", parents=[shared], help="upload Splunk's add-ons and licence, and Defender's file, and restart Splunk with what changed")
     upload.add_argument("file", nargs="*", type=pathlib.Path, help="the files to upload. Left out, the ones beside the stacks")
     upload.set_defaults(run=lambda chosen: print(supply(chosen.workspace, chosen.file)))
+    halt = actions.add_parser("stop", parents=[shared], help="stop the test server, so that Azure charges for its disk and no more")
+    halt.set_defaults(run=lambda chosen: print(stop(chosen.workspace)))
+    begin = actions.add_parser("start", parents=[shared], help="start the test server again, and Splunk with it")
+    begin.set_defaults(run=lambda chosen: print(start(chosen.workspace)))

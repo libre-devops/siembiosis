@@ -27,6 +27,7 @@ def azure(server=NEW, applies=0, rule=True, blobs=(), more=()):
     # What a test adds comes first: the words of a wider answer below are in many an address.
     return support.Azure(
         *more,
+        (("vm", "get-instance-view"), "PowerState/running"),
         (("vm", "run-command", "invoke"), on_server),
         (("resource", "list"), ["/subscriptions/x/dcr"] if rule else support.Refuse("(ResourceGroupNotFound) Resource group could not be found.")),
         (("storage", "blob", "list"), list(blobs)),
@@ -314,7 +315,8 @@ class Stacks(support.Estate):
         played = azure()
         self.ldo_siem("apply", "splunk", azure=played)
         self.ldo_siem("plan", azure=played)
-        self.assertEqual(played.asked, [])
+        # The apply asked whether the server it changes was running, and the plan asked nothing.
+        self.assertEqual([command[1:3] for command in played.asked], [["vm", "get-instance-view"]])
         self.ldo_siem("destroy", "all", azure=played)
         self.assertEqual(ran(played), [("apply", "02-splunk"), ("plan", "all"), ("destroy", "all")])
 
@@ -337,6 +339,54 @@ class Stacks(support.Estate):
             # The rule goes after the machine is off it, and the agent is not kept for a rule that is gone.
             self.assertEqual(len(ran(played)), 1)
             self.assertNotIn("azure_monitor_agent_enabled", self.kept())
+
+    def test_a_stopped_test_server_is_started_before_a_run_that_changes_it(self):
+        # Azure adds and removes nothing on a server that is not running, so the run would stop part way.
+        self.ldo_siem("set", "test_server_enabled", "true")
+        for operation, stack, stays in (
+            ("destroy", "all", False),
+            ("destroy", "splunk", False),
+            ("destroy", "to-sentinel", True),
+            ("destroy", "splunk-addons", True),
+            ("apply", "splunk", True),
+            ("apply", "to-sentinel", True),
+            ("apply", "all", True),
+        ):
+            for state in ("deallocated", "stopped"):
+                with self.subTest(operation=operation, stack=stack, state=state):
+                    started = []
+
+                    def start(command, started=started):
+                        # Nothing has been run yet when the server is started.
+                        started.append(list(played.applied))
+                        return ""
+
+                    played = azure(more=((("vm", "get-instance-view"), f"PowerState/{state}"), (("vm start",), start)))
+                    printed = self.ldo_siem(operation, stack, azure=played)
+                    self.assertEqual(started, [[]])
+                    self.assertIn(f"Started vm-app-sym-uks-dev-002, which was {state}", printed)
+                    self.assertEqual("`ldo-siem server stop` stops it" in printed, stays)
+                    self.assertTrue(played.applied)
+
+    def test_a_run_that_leaves_the_test_server_alone_does_not_start_it(self):
+        # There is nothing here to answer `az vm start`, so a run that asked for it would fail.
+        self.ldo_siem("set", "test_server_enabled", "true")
+        for arguments in (("plan",), ("plan", "splunk"), ("destroy", "observability"), ("apply", "platform"), ("apply", "to-splunk")):
+            with self.subTest(arguments=arguments):
+                played = azure(more=((("vm", "get-instance-view"), "PowerState/deallocated"),))
+                self.assertNotIn("Started", self.ldo_siem(*arguments, azure=played))
+                self.assertEqual([command for command in played.asked if "get-instance-view" in command], [])
+        # Where Splunk is somebody else's, 04-to-sentinel tells no server anything, so none is started.
+        self.ldo_siem("unset", "test_server_enabled")
+        played = azure(more=((("vm", "get-instance-view"), "PowerState/deallocated"),))
+        self.assertNotIn("Started", self.ldo_siem("apply", "to-sentinel", azure=played))
+        self.assertNotIn("Started", self.ldo_siem("apply", azure=played))
+
+    def test_a_test_server_that_is_running_or_is_not_there_is_left_as_it_is(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        for played in (azure(), azure(more=((("vm", "get-instance-view"), support.Refuse("(ResourceNotFound) The Resource was not found.")),))):
+            self.assertNotIn("Started", self.ldo_siem("destroy", azure=played))
+            self.assertEqual(ran(played), [("destroy", "all")])
 
     def test_a_destroy_that_leaves_the_rule_asks_nothing_about_the_server(self):
         played = azure()

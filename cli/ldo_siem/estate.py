@@ -136,9 +136,34 @@ def absent(refused):
     return "notfound" in str(refused).lower().replace(" ", "")
 
 
+# How Azure names the power state of a server that is running.
+RUNNING = "PowerState/running"
+
+
+def power(names):
+    """The test server's power state, as Azure names it. None where there is no test server."""
+    try:
+        return az(
+            "vm", "get-instance-view", "--resource-group", names.server_group, "--name", names.server,
+            "--query", "instanceView.statuses[?starts_with(code, 'PowerState/')].code | [0]", "--output", "tsv", text=True,
+        ) or None
+    except Refused as refused:
+        if absent(refused):
+            return None
+        raise
+
+
+def stopped(names):
+    """Whether the test server is there and not running. False where Azure will not say."""
+    try:
+        return power(names) not in (None, RUNNING)
+    except Refused:
+        return False
+
+
 def on_server(names, script):
     """What a script prints on the test server, and what it complains of. Nothing can connect to the
-    server, so Azure runs the script there."""
+    server, so Azure runs the script there, and it runs nothing on a server that is stopped."""
     try:
         said = az(
             "vm", "run-command", "invoke", "--command-id", "RunShellScript",
@@ -146,6 +171,8 @@ def on_server(names, script):
             "--scripts", script, "--query", "value[0].message", "--output", "tsv", text=True,
         )
     except Refused as refused:
+        if stopped(names):
+            raise SystemExit(f"The test server {names.server} is stopped, so nothing can be asked of it. `ldo-siem server start` starts it.") from refused
         raise SystemExit(f"The test server {names.server} could not be asked: {refused}") from refused
     parts = re.search(r"\[stdout\]\n?(.*?)\n?\[stderr\]\n?(.*)", said, re.DOTALL)
     return (parts.group(1).strip(), parts.group(2).strip()) if parts else (said.strip(), "")

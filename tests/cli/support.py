@@ -65,11 +65,12 @@ class Azure:
 
     def __init__(self, *answers, applies=0):
         # "account show" as one phrase: a storage command has --account-name and --only-show-errors in it.
-        # Last of all, no test server to take off a rule, which is what a destroy asks about first, and no
+        # Last of all, no test server to start or to take off a rule, which is what a destroy asks about first, and no
         # Logic App that changes incidents, which is what an apply with the test server asks about first.
         self.answers = [
             (("account show",), SUBSCRIPTION),
             *answers,
+            (("vm", "get-instance-view"), Refuse("(ResourceGroupNotFound) Resource group could not be found.")),
             (("dataCollectionRuleAssociations",), Refuse("(ResourceGroupNotFound) Resource group could not be found.")),
             (("--method get", "Microsoft.Logic/workflows/", "-incidents-004?api-version"), Refuse("(ResourceNotFound) The Resource was not found.")),
         ]
