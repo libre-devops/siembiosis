@@ -8,7 +8,7 @@ import unittest
 import unittest.mock
 
 import support
-from ldo_siem import certificate, server
+from ldo_siem import certificate, server, stacks
 
 OLD, NEW, NEWER = support.OLD, support.NEW, support.NEWER
 
@@ -44,7 +44,11 @@ class Stacks(support.Estate):
             (self.folder / "stacks" / folder).mkdir(parents=True)
             (self.folder / "stacks" / folder / "main.tf").write_text("")
         (self.folder / "stacks" / "07-not-built").mkdir()
-        for patch in (unittest.mock.patch.object(server, "address", lambda: HERE), unittest.mock.patch.object(server, "PAUSE_SECONDS", 0)):
+        for patch in (
+            unittest.mock.patch.object(server, "address", lambda: HERE),
+            unittest.mock.patch.object(server, "PAUSE_SECONDS", 0),
+            unittest.mock.patch.object(stacks.shutil, "which", lambda tool: f"/usr/bin/{tool}"),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -102,6 +106,24 @@ class Stacks(support.Estate):
         )
         self.assertEqual([given.get("azure_monitor_agent_enabled") for _, _, given in played.applied], ["false", None, "true", "true"])
         self.assertIs(self.kept()["azure_monitor_agent_enabled"], True)
+
+    def test_a_machine_that_cannot_run_the_last_stack_is_told_before_the_first(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        played = azure()
+        with unittest.mock.patch.object(stacks.shutil, "which", lambda tool: None if tool.startswith("ansible") else "/usr/bin/x"):
+            with self.assertRaisesRegex(SystemExit, "this machine has no ansible-playbook, ansible-galaxy"):
+                self.ldo_siem("apply", azure=played)
+            # Where the direction leaves the add-ons out, nothing of theirs is needed.
+            self.ldo_siem("set", "direction", "push")
+            self.ldo_siem("apply", azure=played)
+        self.assertEqual(ran(played), [("apply", "01-platform,02-splunk"), ("apply", "04-to-sentinel,05-observability")])
+
+    def test_when_everything_is_applied_it_says_how_to_prove_it(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.assertIn("Everything is applied. `ldo-siem prove all`", self.ldo_siem("apply", azure=azure()))
+        self.ldo_siem("set", "direction", "pull")
+        self.assertNotIn("prove all", self.ldo_siem("apply", azure=azure()))
+        self.assertNotIn("prove all", self.ldo_siem("apply", azure=azure(applies=1)))
 
     def test_an_agent_someone_switched_off_stays_off(self):
         self.ldo_siem("set", "test_server_enabled", "true")
