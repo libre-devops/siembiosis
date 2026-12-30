@@ -118,7 +118,7 @@ def rest_of(workspace, rest, waits):
 
 def for_pipeline(workspace, stack="all"):
     """What a GitHub Actions run needs, in the form $GITHUB_ENV takes: each setting as Terraform reads
-    it from the environment, and the stacks to run, in order, as JSON.
+    it from the environment, and the stacks to run, in order, as JSON, named as the action names them.
 
     The test server is never among them. Its files are Splunk's, which are in no repository, so it is
     set up from a workstation, where `ldo-siem apply all` has them.
@@ -133,7 +133,8 @@ def for_pipeline(workspace, stack="all"):
         # A value may run over several lines, as a certificate does, so each is fenced by a word of its own.
         fence = f"siembiosis_{secrets.token_hex(8)}"
         lines.append(f"TF_VAR_{name}<<{fence}\n{estate.as_environment(value)}\n{fence}")
-    lines.append(f"SIEMBIOSIS_STACKS={json.dumps(folders)}")
+    # The action knows a stack by its folder's name without the number, and runs them in the order given.
+    lines.append(f"SIEMBIOSIS_STACKS={json.dumps([folder.partition('-')[2] for folder in folders])}")
     return "\n".join(lines)
 
 

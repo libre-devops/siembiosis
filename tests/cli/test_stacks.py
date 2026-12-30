@@ -131,7 +131,7 @@ class Stacks(support.Estate):
         self.ldo_siem("set", "sentinel_tables", '["AuditLogs"]')
         self.ldo_siem("set", "splunk_certificate", NEW)
         lines = self.ldo_siem("pipeline").splitlines()
-        self.assertEqual(lines[-1], 'SIEMBIOSIS_STACKS=["01-platform", "03-to-splunk", "05-observability"]')
+        self.assertEqual(lines[-1], 'SIEMBIOSIS_STACKS=["platform", "to-splunk", "observability"]')
         # A certificate runs over several lines, between a fence nothing else on the page repeats.
         opened = next(at for at, line in enumerate(lines) if line.startswith("TF_VAR_splunk_certificate<<"))
         fence = lines[opened].partition("<<")[2]
@@ -139,7 +139,7 @@ class Stacks(support.Estate):
         self.assertEqual("\n".join(lines[opened + 1 : closed]), NEW)
         self.assertEqual(sum(line == fence for line in lines), 1)
         self.assertIn('["AuditLogs"]', lines)
-        self.assertEqual(self.ldo_siem("pipeline", "to-splunk").splitlines()[-1], 'SIEMBIOSIS_STACKS=["03-to-splunk"]')
+        self.assertEqual(self.ldo_siem("pipeline", "to-splunk").splitlines()[-1], 'SIEMBIOSIS_STACKS=["to-splunk"]')
         with self.assertRaisesRegex(SystemExit, "direction is pull, which leaves 04-to-sentinel out"):
             self.ldo_siem("pipeline", "to-sentinel")
 
@@ -147,7 +147,7 @@ class Stacks(support.Estate):
         self.ldo_siem("set", "test_server_enabled", "true")
         self.assertEqual(
             self.ldo_siem("pipeline").splitlines()[-1],
-            'SIEMBIOSIS_STACKS=["01-platform", "03-to-splunk", "04-to-sentinel", "05-observability"]',
+            'SIEMBIOSIS_STACKS=["platform", "to-splunk", "to-sentinel", "observability"]',
         )
         for stack in ("splunk", "06-splunk-addons"):
             with self.assertRaisesRegex(SystemExit, "is the test server's, which a pipeline does not set up"):
