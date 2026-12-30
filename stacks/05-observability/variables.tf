@@ -6,7 +6,7 @@ variable "alert_certificate_expiry_enabled" {
 }
 
 variable "alert_email_addresses" {
-  description = "Email addresses the action group notifies of every alert. Empty by default, which leaves the action group with no receiver: the alerts still fire, and show only in the Azure portal (Monitor, Alerts). Set the addresses in a tfvars file (git ignores them) or in TF_VAR_alert_email_addresses, never in the repository."
+  description = "Email addresses the action group notifies of every alert. Empty by default, which leaves the action group with no receiver: the alerts still fire, and show only in the Azure portal (Monitor, Alerts). Keep the addresses with `just set alert_email_addresses`, never in the repository."
   type        = list(string)
   default     = []
   nullable    = false

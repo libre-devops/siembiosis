@@ -7,7 +7,7 @@
 # stacks/*/, so a new stack needs no change here, and a folder that is only a README yet is passed over.
 #
 # plan, apply and destroy work on the estate. They also need the LibreDevOpsHelpers module
-# (`just update-ldo-pwsh`) and the Azure CLI, signed in.
+# (`just update-ldo-pwsh`) and the Azure CLI, signed in. They run with the settings `just set` keeps.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -185,6 +185,25 @@ apply stack="all": (_stack "apply" stack)
 [group('deploy')]
 destroy stack="all": (_stack "destroy" stack)
 
+# Kept in <workspace>.tfvars.json, which git ignores. plan, apply and destroy run with them.
+[doc('Show the settings kept for the environment')]
+[group('deploy')]
+settings:
+    @python3 scripts/settings.py --workspace "{{ workspace }}" show
+
+# A value is JSON when it is JSON, and text otherwise. `--file <path>` in place of a value keeps a file's text.
+[doc("Keep a setting, so every later apply has it. Example: just set sentinel_tables '[\"AuditLogs\"]'")]
+[group('deploy')]
+[positional-arguments]
+set name *value:
+    @python3 scripts/settings.py --workspace "{{ workspace }}" set "$@"
+
+[doc('Stop keeping a setting, so the stack goes back to its default at the next apply')]
+[group('deploy')]
+[positional-arguments]
+unset name:
+    @python3 scripts/settings.py --workspace "{{ workspace }}" unset "$1"
+
 # Read over Azure's run command, since nothing can connect to the VM. The private key stays on it.
 [doc('Print the public certificate the Splunk VM made for itself, for 03-to-splunk')]
 [group('deploy')]
@@ -206,6 +225,7 @@ _terraform-version:
     @terraform version -json | grep "\"terraform_version\": \"${TFENV_TERRAFORM_VERSION}\"" > /dev/null \
       || { echo "Terraform ${TFENV_TERRAFORM_VERSION} is needed (.terraform-version): install it, or use tfenv or tenv." >&2; exit 1; }
 
-# One Terraform operation over one stack or all of them, through LibreDevOpsHelpers.
+# One Terraform operation over one stack or all of them, through LibreDevOpsHelpers, with the
+# environment's kept settings.
 _stack operation stack:
-    pwsh -NoProfile -File scripts/Invoke-Stack.ps1 -Operation "{{ operation }}" -Stack "{{ stack }}" -Workspace "{{ workspace }}"
+    python3 scripts/settings.py --workspace "{{ workspace }}" run -- pwsh -NoProfile -File scripts/Invoke-Stack.ps1 -Operation "{{ operation }}" -Stack "{{ stack }}" -Workspace "{{ workspace }}"

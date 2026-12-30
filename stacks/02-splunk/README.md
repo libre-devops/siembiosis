@@ -36,7 +36,7 @@ You bring them:
 account.
 
 ```sh
-export TF_VAR_admin_ip_rules='["203.0.113.7"]'   # your own public address
+just set admin_ip_rules '["203.0.113.7"]'   # your own public address
 just apply splunk
 ```
 
@@ -59,7 +59,8 @@ tar -czf siembiosis_events.tgz -C stacks/04-to-sentinel/splunk-server siembiosis
 [Splunk's General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html).
 
 ```sh
-export TF_VAR_accept_splunk_terms=true TF_VAR_defender_enabled=true
+just set accept_splunk_terms true
+just set defender_enabled true
 just apply splunk
 ```
 
@@ -79,7 +80,7 @@ The agent fetches that stack's rule, which says which files to read. The rule is
 is no id to copy.
 
 ```sh
-export TF_VAR_azure_monitor_agent_enabled=true
+just set azure_monitor_agent_enabled true
 just apply splunk
 ```
 

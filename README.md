@@ -79,7 +79,7 @@ account with a container for Terraform's state, on which you have Storage Blob D
 just update-ldo-pwsh   # the PowerShell module plan, apply and destroy run
 az login
 export TFSTATE_RESOURCE_GROUP=<resource group> TFSTATE_STORAGE_ACCOUNT=<account> TFSTATE_BLOB_CONTAINER=<container>
-export TF_VAR_workspace_daily_quota_gb=1   # a daily cap in GB, for a test estate
+just set workspace_daily_quota_gb 1   # a daily cap in GB, for a test estate
 
 just plan platform
 just apply platform
@@ -88,6 +88,12 @@ just destroy all
 
 The recipes work in the `dev` workspace. To use another, put it before the recipe:
 `just workspace=tst apply platform`.
+
+`just set` keeps a setting in `dev.tfvars.json`, which git ignores, and every later plan and apply runs
+with what is kept there. Keep each setting that way. Terraform takes away whatever an apply does not
+give it, so a setting that lived in one shell is undone by the next apply from another: the tables stop
+being sent, or Splunk loses its certificate. `just settings` lists what is kept, and `just unset` drops
+one. A pipeline can give `TF_VAR_<name>` in its environment instead, which wins.
 
 ## About
 
