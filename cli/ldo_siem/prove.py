@@ -180,7 +180,8 @@ def prove_alerts(chosen, names, logs, marked=None):
     if not wait_for(logs, f'SplunkAlerts_CL | where SearchName contains "{marked}" | project TimeGenerated, RunId', "It is in SplunkAlerts_CL", give_up, started):
         print("It has not arrived. `ldo-siem status` says how the Logic App's runs went, and what a rule refused.", file=sys.stderr)
         return 1
-    incident = wait_for(logs, INCIDENT.format(mark=marked), "Microsoft Sentinel raised an incident for it", give_up, started)
+    # The incident has the whole wait to itself: a new workspace can take most of one to write its first row.
+    incident = wait_for(logs, INCIDENT.format(mark=marked), "Microsoft Sentinel raised an incident for it", time.monotonic() + chosen.wait * 60, started)
     if not incident:
         if estate.query(logs, RAISED.format(mark=marked), "PT2H"):
             print(f"The rule raised an alert for it, and no incident is in SecurityIncident yet. Look for {marked} among the incidents.", file=sys.stderr)
@@ -278,5 +279,5 @@ def register(commands, shared):
     )
     one.add_argument("route", choices=sorted(ROUTES), help="alerts, from Splunk's webhook to an incident, events, from Splunk's folder to the table, or all, which also finds the incident back in Splunk")
     one.add_argument("--from", dest="sender", choices=("here", "test-server", "hand"), help="who sends it. An alert goes from here unless you say, an event by hand, and all from the test server")
-    one.add_argument("--wait", type=int, default=15, metavar="MINUTES", help="how long to wait for it, which is 15 minutes unless you say")
+    one.add_argument("--wait", type=int, default=15, metavar="MINUTES", help="how long to wait at each step, which is 15 minutes unless you say. A workspace that is new takes longer over its first rows")
     one.set_defaults(run=prove)
