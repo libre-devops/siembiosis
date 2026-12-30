@@ -83,6 +83,9 @@ been out of support since 14 September 2026.
 | Splunk alerts to Sentinel | The Logic App's managed identity | The same |
 | Microsoft to Splunk | A certificate the server makes for itself. Only its public half leaves | The same, or a client secret |
 
+The app registration holds up to two certificates, so Splunk changes from an old one to a new one
+[with no gap](../stacks/03-to-splunk/README.md#a-new-certificate).
+
 Azure Monitor Agent signs in only as the machine's
 [own identity](https://learn.microsoft.com/en-us/azure/azure-monitor/agents/azure-monitor-agent-requirements),
 which is why the second path has a different sender. Splunk's add-ons take a certificate or a client
@@ -129,7 +132,7 @@ emails when the answer is wrong.
 | A Splunk server sending events | When each server's last row arrived in `SplunkEvents_CL` | The event's own time can be old. The time it arrived cannot |
 | Splunk signing in | Microsoft Entra ID's sign-in logs for the app registration | It is the only trace Splunk leaves when it reads incidents from Microsoft Graph |
 | Rows Azure refused | The errors each data collection rule logs | A row that does not fit is dropped, and the log is the only record |
-| Splunk's certificate | The day it expires, read from the certificate when the stack is applied | Nothing has to be looked up, and nobody types a date |
+| Splunk's certificates | The day each expires, read from the certificate when the stack is applied | Nothing has to be looked up, and nobody types a date |
 | The workspace | Azure Resource Health | Every other alert reads the workspace, so none of them can say it is down |
 
 An alert about something that stopped has to tell a stop from a route nobody uses. Each one looks back

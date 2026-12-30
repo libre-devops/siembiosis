@@ -14,7 +14,7 @@ Apply it last: it watches what the other stacks built.
 | --- | --- | --- |
 | Resource group `rg-<short>-<loc>-<env>-005` | `libre-devops/rg/azurerm` | Holds everything below. |
 | Action group `ag-<short>-<loc>-<env>-005` | `libre-devops/monitor-action-group/azapi` | Emails `alert_email_addresses`. Every alert goes to it. |
-| Seven log search alert rules | `libre-devops/monitor-alerts/azurerm` | Each reads the Sentinel workspace. The one for the certificate is made only with `splunk_certificate`. |
+| Seven log search alert rules | `libre-devops/monitor-alerts/azurerm` | Each reads the Sentinel workspace. The one for the certificates is made only when one is kept. |
 | One activity log alert | `libre-devops/monitor-alerts/azurerm` | For the workspace itself, which the other seven cannot speak for. |
 | `Log Analytics Reader` on the workspace | `libre-devops/role-assignment/azurerm` | For each rule's own identity, which its query runs as. |
 | A diagnostic setting on the Event Hubs namespace | `libre-devops/diagnostic-settings/azurerm` | Sends the namespace's metrics to the workspace. Only with an alert about the hubs. |
@@ -23,17 +23,18 @@ It finds the workspace and the namespace by name, as the other stacks find each 
 
 ## Use it
 
-**1. Say who is told, and hand it Splunk's certificate.** The certificate is the public one
-[03-to-splunk](../03-to-splunk/README.md) took, so the same variable serves both stacks. This stack reads
-the day it expires and nothing else.
+**1. Say who is told.**
 
 ```sh
 just set alert_email_addresses '["soc@example.com"]'
-just set splunk_certificate "$(just certificate)"
 just apply observability
 ```
 
 With no address the alerts still fire, and show only in the Azure portal under Monitor, Alerts.
+
+The certificates it watches are the ones `just rotate-certificate` kept for
+[03-to-splunk](../03-to-splunk/README.md#a-new-certificate): the same settings serve both stacks. This
+stack reads the day each expires and nothing else.
 
 **2. Send Microsoft Entra ID's sign-in logs to the workspace**, if they do not go there yet. The two
 alerts about signing in read `AADServicePrincipalSignInLogs`, and stay quiet without it. It is a setting
@@ -42,8 +43,8 @@ of the tenant, so it is not in Terraform: in the Entra admin centre, under Monit
 that sends `ServicePrincipalSignInLogs` to the workspace. Sentinel's Microsoft Entra ID connector does
 the same thing.
 
-**3. When Splunk has a new certificate**, apply `03-to-splunk` and this stack with it. The alert about
-the certificate then stops.
+**3. When a certificate is close to its last day**, [change it](../03-to-splunk/README.md#a-new-certificate).
+`just rotate-certificate` and `just retire-certificate` apply this stack as well, so the alert follows.
 
 Without `03-to-splunk`, set `alert_hubs_unread_enabled` and `alert_hubs_empty_enabled` to `false`. The
 stack then looks for no namespace.
@@ -61,10 +62,10 @@ switched off is kept, disabled.
 | Splunk has stopped signing in to Microsoft | 1 | Splunk's app registration signed in to a service within the last two days, and has not for `sign_in_quiet_hours`. Each service has an alert of its own. | The service named says which route: Microsoft Graph carries incidents, Event Hubs carries Defender's events and Sentinel's tables, and Azure Monitor carries what Vector sends. Ask the Splunk team about that input. |
 | Splunk could not sign in to Microsoft | 1 | Microsoft Entra ID refused a sign-in by Splunk's app registration. | Run `sign-in-failed.kql` for the error code and what it said. The usual cause is the certificate: expired, or not the one `03-to-splunk` holds. |
 | Azure refused what Splunk sent | 2 | A data collection rule could not write an alert or an event. Each rule has an alert of its own. | Run `rows-refused.kql` for the rule, the stream and the message. The row was dropped, so it has to be sent again once the cause is put right. |
-| Splunk's certificate is about to expire | 2 | The certificate has `certificate_expiry_warning_days` or fewer left. | Whoever runs Splunk makes a new one, and you apply `03-to-splunk` and this stack with it. This alert emails once a day until then. |
+| Splunk's certificate is about to expire | 2 | A certificate the app registration holds has `certificate_expiry_warning_days` or fewer left, or has expired. Each certificate has an alert of its own, named by its thumbprint. | [Change it](../03-to-splunk/README.md#a-new-certificate): `just rotate-certificate` adds a new one, and `just retire-certificate` drops this one once Splunk has changed over. It emails once a day until then. |
 | The Sentinel workspace is down | | Azure Resource Health reports the workspace unavailable or degraded, through Azure's doing. | Open the workspace's Resource health page. Nothing reaches Sentinel meanwhile, and the other alerts cannot run. |
 
-Every alert but the certificate's resolves itself once its query returns nothing, so a lasting fault
+Every alert but the certificates' resolves itself once its query returns nothing, so a lasting fault
 raises one alert and not one for each run.
 
 An alert about something that has stopped reads back two days, which is as far as Azure lets a rule
@@ -85,7 +86,7 @@ its own `let` lines give, and the stack sets those lines from its variables.
 | [events-stopped.kql](queries/events-stopped.kql) | `SplunkEvents_CL`, by when each row arrived |
 | [sign-in-stopped.kql](queries/sign-in-stopped.kql), [sign-in-failed.kql](queries/sign-in-failed.kql) | `AADServicePrincipalSignInLogs` |
 | [rows-refused.kql](queries/rows-refused.kql) | `DCRLogErrors`, for the two rules Splunk's data goes through |
-| [certificate-expiry.kql](queries/certificate-expiry.kql) | No table: the day comes from the certificate |
+| [certificate-expiry.kql](queries/certificate-expiry.kql) | No table: the days come from the certificates |
 
 ## Limits
 
@@ -106,8 +107,8 @@ its own `let` lines give, and the stack sets those lines from its variables.
 | Variable | Default | Use |
 | --- | --- | --- |
 | `alert_email_addresses` | none | Who is emailed. Keep it with `just set`, never in the repository. |
-| `splunk_certificate` | none | The public certificate, as PEM text. Without it the certificate is not watched. |
-| `certificate_expiry_warning_days` | `30` | How long before the certificate expires its alert starts. |
+| `splunk_certificate`, `splunk_second_certificate` | none | The public certificates, as PEM text. `just rotate-certificate` keeps them. With neither, no certificate is watched. |
+| `certificate_expiry_warning_days` | `30` | How long before a certificate expires its alert starts. |
 | `hubs_quiet_hours` | `6` | How long the hubs may go unread, or receive nothing. |
 | `events_quiet_hours` | `6` | How long a server may send no events. |
 | `sign_in_quiet_hours` | `30` | How long Splunk may go without signing in to a service. A token can last about a day, so less than that raises false alarms. |

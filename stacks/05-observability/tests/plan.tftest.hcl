@@ -201,25 +201,67 @@ run "the_certificate_is_watched_from_a_month_before_it_expires" {
     splunk_certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
   }
 
-  # The mocked provider reads no certificate, so the day is given.
+  # The mocked provider reads no certificate, so the day and the thumbprint are given.
   override_data {
     target = data.tls_certificate.splunk
-    values = { certificates = [{ not_after = "2027-06-23T10:11:12Z" }] }
+    values = { certificates = [{ not_after = "2027-06-23T10:11:12Z", sha1_fingerprint = "0123456789abcdef0123456789abcdef01234567" }] }
   }
 
   assert {
-    condition     = strcontains(local.queries.certificate_expiry, "let ExpiresOn = datetime(2027-06-23T10:11:12Z);") && strcontains(local.queries.certificate_expiry, "let WarnBefore = 30d;")
-    error_message = "The rule carries the day the certificate expires, and how long before it to start."
+    condition     = strcontains(local.queries.certificate_expiry, "let Certificates = datatable (Thumbprint: string, Expires: datetime) [\"0123456789ABCDEF0123456789ABCDEF01234567\", datetime(2027-06-23T10:11:12Z)];") && strcontains(local.queries.certificate_expiry, "let WarnBefore = 30d;")
+    error_message = "The rule carries the certificate's thumbprint as Microsoft Entra ID shows it, the day it expires, and how long before that to start."
   }
 
   assert {
-    condition     = local.alert_rules["sqr-sym-uks-default-cert-005"].frequency == "P1D" && local.alert_rules["sqr-sym-uks-default-cert-005"].resolves == false
-    error_message = "It runs once a day and does not resolve, so the email comes daily until a new certificate is in place."
+    condition     = local.alert_rules["sqr-sym-uks-default-cert-005"].frequency == "P1D" && local.alert_rules["sqr-sym-uks-default-cert-005"].resolves == false && local.alert_rules["sqr-sym-uks-default-cert-005"].split_by == ["Thumbprint"]
+    error_message = "It runs once a day and does not resolve, so the email comes daily, and names the certificate, until that one is retired."
   }
 
   assert {
     condition     = length(module.alerts.scheduled_query_alert_ids) == 7
     error_message = "The certificate's rule joins the other six."
+  }
+}
+
+run "both_certificates_are_watched_while_splunk_changes_over" {
+  command = plan
+
+  variables {
+    splunk_certificate        = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+    splunk_second_certificate = "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n"
+  }
+
+  override_data {
+    target = data.tls_certificate.splunk
+    values = { certificates = [{ not_after = "2027-06-23T10:11:12Z", sha1_fingerprint = "0123456789abcdef0123456789abcdef01234567" }] }
+  }
+
+  assert {
+    condition     = toset(keys(data.tls_certificate.splunk)) == toset(["splunk", "second"]) && length(local.certificates) == 2
+    error_message = "The old certificate still stops Splunk the day it expires, so it is watched until it is retired."
+  }
+
+  assert {
+    condition     = length(module.alerts.scheduled_query_alert_ids) == 7
+    error_message = "Two certificates are one rule, which names whichever is close to its last day."
+  }
+}
+
+run "the_second_certificate_alone_is_watched" {
+  command = plan
+
+  variables {
+    splunk_second_certificate = "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n"
+  }
+
+  override_data {
+    target = data.tls_certificate.splunk
+    values = { certificates = [{ not_after = "2027-06-23T10:11:12Z", sha1_fingerprint = "0123456789abcdef0123456789abcdef01234567" }] }
+  }
+
+  assert {
+    condition     = toset(keys(data.tls_certificate.splunk)) == toset(["second"]) && contains(keys(local.alert_rules), "sqr-sym-uks-default-cert-005")
+    error_message = "After the older certificate is retired, the one left is watched whichever place it has."
   }
 }
 

@@ -1,13 +1,14 @@
-// The certificate Splunk signs in to Microsoft with, once it has WarnBefore or less left. It reads no
-// table: the day comes from the certificate itself, which the stack is given. When the certificate
-// lapses, incidents, Defender's events and Sentinel's tables all stop reaching Splunk, and Vector
+// Each certificate Splunk may sign in to Microsoft with, once it has WarnBefore or less left, or has
+// expired. It reads no table: the days come from the certificates themselves, which the stack is given.
+// A thumbprint is how Microsoft Entra ID and Splunk both name a certificate. If Splunk still uses one
+// when it lapses, incidents, Defender's events and Sentinel's tables all stop reaching Splunk, and Vector
 // stops sending.
 //
-// The stack sets ExpiresOn and WarnBefore. The values here are stand-ins, so the query also runs as
+// The stack sets Certificates and WarnBefore. The values here are stand-ins, so the query also runs as
 // it stands in Log Analytics.
-let ExpiresOn = datetime(2027-01-01T00:00:00Z);
+let Certificates = datatable (Thumbprint: string, Expires: datetime) ["0000000000000000000000000000000000000000", datetime(2027-01-01T00:00:00Z)];
 let WarnBefore = 30d;
-datatable (Certificate: string) ["The certificate Splunk signs in to Microsoft with"]
-| extend Expires = ExpiresOn, DaysLeft = toint((ExpiresOn - now()) / 1d)
-| where now() > ExpiresOn - WarnBefore
-| project Certificate, Expires, DaysLeft
+Certificates
+| where now() > Expires - WarnBefore
+| extend DaysLeft = toint((Expires - now()) / 1d)
+| project Thumbprint, Expires, DaysLeft

@@ -32,7 +32,7 @@ module "splunk_app" {
     (local.app_name) = {
       notes                             = "Splunk reads Microsoft Defender XDR and Microsoft Sentinel with this. Managed by Terraform: libre-devops/siembiosis."
       microsoft_graph_application_roles = ["SecurityIncident.Read.All"]
-      client_certificates               = var.splunk_certificate == null ? {} : { splunk = { value = var.splunk_certificate } }
+      client_certificates               = local.splunk_certificates
     }
   }
 }

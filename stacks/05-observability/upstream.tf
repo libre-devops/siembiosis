@@ -18,12 +18,12 @@ data "azurerm_log_analytics_workspace" "sentinel" {
   }
 }
 
-# The day the certificate expires is in the certificate, so nothing has to be looked up in Microsoft
+# The day a certificate expires is in the certificate, so nothing has to be looked up in Microsoft
 # Entra ID and nobody has to type a date.
 data "tls_certificate" "splunk" {
-  count = var.splunk_certificate == null ? 0 : 1
+  for_each = local.splunk_certificates
 
-  content = var.splunk_certificate
+  content = each.value
 }
 
 # The namespace 03-to-splunk made, when an alert about its hubs is on. A namespace that is not there
