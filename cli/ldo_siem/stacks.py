@@ -27,10 +27,15 @@ Splunk's add-ons up with it. A server that is built again makes a new certificat
 carries it on. Nothing signs in to Microsoft with it when Splunk only pushes, so there it is not asked.
 """
 
+import shutil
+
 from ldo_siem import certificate, estate, server, terraform
 
 # The stack that builds the test server, the two that use it, and the one that sets its add-ons up.
 SERVER, TO_SPLUNK, TO_SENTINEL, ADDONS = "02-splunk", "03-to-splunk", "04-to-sentinel", "06-splunk-addons"
+
+# What 06-splunk-addons runs on this machine, beside the Azure CLI: an Ansible role, through a Bastion.
+ADDONS_NEED = ("ansible-playbook", "ansible-galaxy", "jq", "ssh")
 
 OPERATIONS = {
     "plan": "plan a stack, or all of them in order, against the remote state",
@@ -70,6 +75,12 @@ def apply_with_the_server(workspace):
     first apply the server is applied once more when that rule is there. The add-ons are set up last.
     """
     names, folders = estate.Names(workspace), terraform.taken(workspace)
+    missing = [tool for tool in ADDONS_NEED if not shutil.which(tool)] if ADDONS in folders else []
+    if missing:
+        raise SystemExit(
+            f"{ADDONS} is the last stack, and it runs an Ansible role through a Bastion: this machine has no {', '.join(missing)}.\n"
+            "Install what is missing first, so the apply does not stop there with everything else built."
+        )
     after = folders.index(SERVER) + 1
     # The agent is wanted wherever events go to Sentinel, unless someone has kept it switched off.
     agent = TO_SENTINEL in folders and estate.setting(workspace, server.AGENT) != "false"
@@ -81,7 +92,14 @@ def apply_with_the_server(workspace):
         return ended
     say(server.supply(workspace), certificate.follow(workspace) if TO_SPLUNK in folders else None)
 
-    rest = folders[after:]
+    ended = rest_of(workspace, folders[after:], waits)
+    if not ended and len(folders) == len(terraform.built()):
+        say("Everything is applied. `ldo-siem prove all` sends something through every route and says whether it arrived.")
+    return ended
+
+
+def rest_of(workspace, rest, waits):
+    """Apply the stacks after the server: in one run, or around a second apply of the server for its agent."""
     if not waits:
         return terraform.run(workspace, "apply", ",".join(rest)) if rest else 0
     ended = terraform.run(workspace, "apply", ",".join(folder for folder in rest if folder != ADDONS))
