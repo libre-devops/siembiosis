@@ -68,13 +68,20 @@ jobs:
           ./ldo-siem --workspace "$WORKSPACE" pipeline "$STACK" >> "$GITHUB_ENV"
           echo "TERRAFORM_VERSION=$(tr -d '[:space:]' < .terraform-version)" >> "$GITHUB_ENV"
 
+      # The version CI checks the stacks with, to the patch. The action's own installer takes a version
+      # as the start of one, so 1.17 and never 1.17.3, and would install a newer patch.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
       - name: Plan, and apply when asked to
         uses: libre-devops/terraform-azure@ff5486222197655c028c9398ac763d4ae592d8ca # v1.1.0
         with:
           terraform-code-location: stacks
           terraform-stack-to-run-json: ${{ env.SIEMBIOSIS_STACKS }}
           terraform-workspace: ${{ inputs.workspace }}
-          terraform-version: ${{ env.TERRAFORM_VERSION }}
+          install-tenv-terraform: false
           terraform-init-create-backend-state-file-prefix: siembiosis
           tflint-config-file: ${{ github.workspace }}/.tflint.hcl
           run-terraform-plan: true
