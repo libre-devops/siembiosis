@@ -189,6 +189,16 @@ def held(names, settings):
     return "\n".join(lines)
 
 
+def follow(workspace):
+    """Keep the certificate the test server holds, where it is not kept yet, and say what was done."""
+    names = estate.Names(workspace)
+    settings = estate.read_settings(workspace)
+    changed, said = add(settings, on_server(names, f"cat {FOLDER}/siembiosis.crt.pem"))
+    if changed is not settings:
+        estate.write_settings(workspace, changed)
+    return f"The test server's certificate. {said}"
+
+
 def watched(names):
     """Whether 05-observability is applied here. It is never applied where it was not already."""
     return bool(estate.az("group", "exists", "--name", names.observability_group))
