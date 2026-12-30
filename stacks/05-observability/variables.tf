@@ -113,6 +113,18 @@ variable "deployed_repo" {
   default     = "siembiosis"
 }
 
+variable "direction" {
+  description = "Which way data moves, as Splunk sees it: pull for Microsoft to Splunk alone, push for Splunk to Microsoft Sentinel alone, or both. The alerts about the direction left out are kept and do not run, and with push the namespace 03-to-splunk makes is not looked for. ldo-siem reads it too, and plans and applies only the stacks the direction needs."
+  type        = string
+  default     = "both"
+  nullable    = false
+
+  validation {
+    condition     = contains(["both", "pull", "push"], var.direction)
+    error_message = "direction must be both, pull or push."
+  }
+}
+
 variable "events_quiet_hours" {
   description = "How many hours a Splunk server may send no events before the alert fires. Set it above the longest quiet spell the sourcetypes you send normally have. The rule reads two days, so it must be under 48."
   type        = number

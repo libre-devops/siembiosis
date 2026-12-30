@@ -96,6 +96,69 @@ class Stacks(support.Estate):
         self.assertEqual([stack for _, stack, _ in played.applied], ["01-platform,02-splunk"])
         self.assertEqual(played.asked, [])
 
+    def test_pull_leaves_out_what_goes_to_sentinel(self):
+        self.ldo_siem("set", "direction", "pull")
+        played = azure()
+        self.ldo_siem("apply", azure=played)
+        self.ldo_siem("plan", "all", azure=played)
+        took = "01-platform,02-splunk,03-to-splunk,05-observability,06-splunk-addons"
+        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("apply", took), ("plan", took)])
+        self.assertEqual(played.applied[0][2]["direction"], "pull")
+
+    def test_push_leaves_out_what_goes_to_splunk_and_its_add_ons(self):
+        self.ldo_siem("set", "direction", "push")
+        played = azure()
+        self.ldo_siem("apply", azure=played)
+        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("apply", "01-platform,02-splunk,04-to-sentinel,05-observability")])
+
+    def test_push_asks_the_test_server_for_no_certificate(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "direction", "push")
+        played = azure(server=NEW)
+        self.ldo_siem("apply", "all", azure=played)
+        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("apply", "01-platform,02-splunk,04-to-sentinel,05-observability")])
+        self.assertEqual(played.asked, [])
+        self.assertNotIn("splunk_certificate", self.kept())
+
+    def test_pull_with_a_test_server_keeps_its_certificate_for_the_stacks_it_takes(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "direction", "pull")
+        played = azure(server=NEW)
+        self.ldo_siem("apply", "all", azure=played)
+        self.assertEqual(
+            [(operation, stack) for operation, stack, _ in played.applied],
+            [("apply", "01-platform,02-splunk"), ("apply", "03-to-splunk,05-observability,06-splunk-addons")],
+        )
+        self.assertEqual(played.applied[1][2]["splunk_certificate"], NEW)
+
+    def test_a_stack_the_direction_leaves_out_is_not_applied_by_name(self):
+        self.ldo_siem("set", "direction", "pull")
+        played = azure()
+        with self.assertRaisesRegex(SystemExit, "direction is pull, which leaves 04-to-sentinel out.*set direction both.*destroy to-sentinel"):
+            self.ldo_siem("apply", "to-sentinel", azure=played)
+        with self.assertRaisesRegex(SystemExit, "direction is pull, which leaves 04-to-sentinel out"):
+            self.ldo_siem("plan", "04-to-sentinel", azure=played)
+        self.assertEqual(played.applied, [])
+
+    def test_a_stack_built_under_another_direction_can_still_be_destroyed(self):
+        self.ldo_siem("set", "direction", "push")
+        played = azure()
+        self.ldo_siem("destroy", "to-splunk", azure=played)
+        self.ldo_siem("destroy", azure=played)
+        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("destroy", "03-to-splunk"), ("destroy", "all")])
+
+    def test_the_list_says_which_stacks_the_direction_leaves_out(self):
+        self.ldo_siem("set", "direction", "push")
+        listed = self.ldo_siem("stacks").splitlines()
+        self.assertEqual(listed[2], "03-to-splunk  (left out: direction is push)")
+        self.assertEqual(listed[3], "04-to-sentinel  (ldo-siem apply to-sentinel)")
+        self.assertEqual(listed[5], "06-splunk-addons  (left out: direction is push)")
+
+    def test_a_direction_that_is_not_one_of_the_three_is_refused(self):
+        self.ldo_siem("set", "direction", "sync")
+        with self.assertRaisesRegex(SystemExit, "direction is sync. It has to be both, pull, push"):
+            self.ldo_siem("apply", azure=azure())
+
     def test_one_stack_and_a_destroy_are_run_as_they_always_were(self):
         self.ldo_siem("set", "test_server_enabled", "true")
         played = azure()

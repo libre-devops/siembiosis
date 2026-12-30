@@ -75,6 +75,80 @@ is archived, and
 [the API it calls](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-collector-api) has
 been out of support since 14 September 2026.
 
+## Push, pull and sync
+
+Every route is a pull or a push, and none is both. The words mean one thing throughout:
+
+- **Pull.** The side that wants the data opens the connection and asks for it.
+- **Push.** The side that has the data opens the connection and sends it.
+- **Sync.** One thing kept the same on both sides. That takes a pull and a push about the same thing,
+  and a rule for which side wins.
+
+**Splunk's side opens every connection between the two.** It pulls from Microsoft and it pushes to
+Microsoft. Nothing at Microsoft calls into Splunk, so Splunk's network needs a way out over TLS and no
+way in.
+
+| Route | Model | Who opens the connection | To what | Port | It signs in with |
+| --- | --- | --- | --- | --- | --- |
+| Incidents to Splunk | Pull | Splunk's add-on, on a timer | Microsoft Graph | 443 | The app registration's certificate |
+| Raw Defender events to Splunk | Pull | Splunk's add-on, and holds it open | The Event Hub Defender writes to | 5671, or 443 through a proxy | The same certificate, as `Azure Event Hubs Data Receiver` |
+| Sentinel tables to Splunk | Pull | Splunk's add-on, and holds it open | The Event Hub the export rule writes to | 443 or 5671, by the input's Transport Type | The same certificate and role |
+| Splunk alerts to Sentinel | Push | Splunk, as each alert fires | The Logic App's signed address | 443 | The signature in the address, from the addresses you list |
+| Splunk events to Sentinel | Push | The sender on Splunk's server | The data collection endpoint | 443 | The server's own identity, or with Vector the app registration's certificate |
+
+Three more pushes never leave Microsoft's cloud: Defender to its Event Hub, the data export rule to its
+Event Hub, and the Logic App to the Logs Ingestion API. An Event Hub is what turns Microsoft's push into
+Splunk's pull. Microsoft writes when it has something, Splunk reads when it can, and the hub keeps what is
+in between for `event_hub_retention_days`.
+
+### What you can take
+
+The two directions share [01-platform](../stacks/01-platform/README.md) and nothing else, so either can
+be taken without the other. The `direction` setting says which, and
+[`ldo-siem apply`](../README.md#deploy-it) builds only what it needs.
+
+| `direction` | What moves | Stacks |
+| --- | --- | --- |
+| `pull` | Microsoft's incidents and events, into Splunk. Nothing is written to Sentinel | 01, 03, 05, and 06 with the test server |
+| `push` | Splunk's alerts and events, into Sentinel. Nothing is read from Microsoft | 01, 04, 05 |
+| `both`, the default | Both of those. Each SIEM sees what the other found, and neither changes what the other holds | All of them |
+
+Below the direction, each route has a switch of its own: `sentinel_tables` for the tables,
+`azure_monitor_agent_enabled` and `vector_identity` for the events, and the webhook for the alerts, which
+is on only the alerts the Splunk team puts it on.
+
+### What is not built
+
+Each direction could have gone the other way round. Neither does, because both need a way into Splunk.
+
+| | Pull | Push |
+| --- | --- | --- |
+| Microsoft to Splunk | Built | Not built. A Sentinel playbook would post to Splunk's HTTP Event Collector, for a Splunk team that cannot install an add-on. It needs a way into Splunk, and a token kept in Key Vault |
+| Splunk to Sentinel | Not built. Sentinel would have to call Splunk's search API, which needs a way into Splunk and an account there | Built |
+
+### Sync
+
+Sync is not built. Both directions copy: an incident that Sentinel closes stays open in Splunk's eyes
+only until the add-on reads it again, and nothing Splunk does to it goes back. What sync has to be is
+settled this far:
+
+- **One SIEM leads and the other follows**, and that is the default. The leader's state of an incident
+  is copied to the follower. A change made on the follower stays there.
+- **Both ways is an option**, and never the default. A change on either side is copied to the other,
+  which needs a rule for two changes to one incident at once.
+- **It keeps to the rule above.** Splunk's side opens every connection, whichever SIEM leads.
+
+Half of it is there already. The incidents route reads an incident again each time Microsoft changes it,
+because the add-on keeps the time of the last change it has read, so Splunk holds the leader's state when
+Microsoft leads. The other half would be a push from Splunk. The add-on ships an alert action for it,
+Defender Update Incident via Graph API, which has not been tried here.
+[Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/security-incident-update) asks for
+`SecurityIncident.ReadWrite.All` to change an incident, and the app registration has
+`SecurityIncident.Read.All` and no more.
+
+Still open: which SIEM leads by default, which fields are kept in step, and what holds an incident on
+Splunk's side without Splunk Enterprise Security.
+
 ## Signing in
 
 | Route | With Azure Arc | Without it |

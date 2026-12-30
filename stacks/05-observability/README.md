@@ -51,8 +51,9 @@ follows.
 then, and says what it found for each route. It needs none of this stack, uses the limits kept for it,
 and ends with 1 when something needs a look.
 
-Without `03-to-splunk`, set `alert_hubs_unread_enabled` and `alert_hubs_empty_enabled` to `false`. The
-stack then looks for no namespace.
+Where only one direction is taken, `./ldo-siem set direction pull` or `push` says so, and the alerts
+about the other are kept and do not run. With `push` the stack looks for no namespace either. See
+[Push, pull and sync](../../docs/design.md#push-pull-and-sync).
 
 ## Alerts
 
@@ -119,7 +120,8 @@ its own `let` lines give, and the stack sets those lines from its variables.
 | `events_quiet_hours` | `6` | How long a server may send no events. |
 | `sign_in_quiet_hours` | `30` | How long Splunk may go without signing in to a service. A token can last about a day, so less than that raises false alarms. |
 | `alert_evaluation_frequency` | `PT15M` | How often each rule runs. This sets the price (below). |
-| `alert_hubs_unread_enabled`, `alert_hubs_empty_enabled` | `true` | Set both to `false` without `03-to-splunk`. |
+| `direction` | `both` | `pull` runs the alerts about the hubs, Splunk's sign-in and its certificate alone. `push` runs those about events and rows alone. The workspace is watched either way. |
+| `alert_hubs_unread_enabled`, `alert_hubs_empty_enabled` | `true` | Switch these alerts off. With both off, the stack looks for no namespace. |
 | `alert_events_stopped_enabled`, `alert_rows_refused_enabled` | `true` | Switch these alerts off. |
 | `alert_sign_in_stopped_enabled`, `alert_sign_in_failed_enabled` | `true` | Switch these alerts off. |
 | `alert_certificate_expiry_enabled`, `alert_workspace_down_enabled` | `true` | Switch these alerts off. |

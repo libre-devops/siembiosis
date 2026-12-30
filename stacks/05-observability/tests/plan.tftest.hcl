@@ -172,6 +172,103 @@ run "without_03_to_splunk_nothing_of_its_is_looked_for" {
   }
 }
 
+run "pull_alone_watches_nothing_that_goes_to_sentinel" {
+  command = plan
+
+  variables {
+    direction = "pull"
+  }
+
+  assert {
+    condition = toset([for name, rule in local.alert_rules : name if rule.enabled]) == toset([
+      "sqr-sym-uks-default-unread-005",
+      "sqr-sym-uks-default-empty-005",
+      "sqr-sym-uks-default-signin-005",
+      "sqr-sym-uks-default-refused-005",
+    ])
+    error_message = "With pull, the alerts about the hubs and about Splunk's sign-in run, and those about rows and events sent to Microsoft Sentinel do not."
+  }
+
+  assert {
+    condition     = length(module.alerts.scheduled_query_alert_ids) == 6 && length(module.hub_metrics.diagnostic_setting_names) == 1
+    error_message = "Every rule stays, so a change of direction makes and removes none, and the hubs' metrics are still sent."
+  }
+}
+
+run "push_alone_watches_nothing_that_goes_to_splunk" {
+  command = plan
+
+  variables {
+    direction = "push"
+  }
+
+  assert {
+    condition = toset([for name, rule in local.alert_rules : name if rule.enabled]) == toset([
+      "sqr-sym-uks-default-events-005",
+      "sqr-sym-uks-default-rows-005",
+    ])
+    error_message = "With push, the alerts about rows and events sent to Microsoft Sentinel run, and those about the hubs and Splunk's sign-in do not."
+  }
+
+  assert {
+    condition     = length(data.azurerm_eventhub_namespace.to_splunk) == 0 && length(module.hub_metrics.diagnostic_setting_names) == 0
+    error_message = "With push there is no 03-to-splunk, so its namespace is not looked for and nothing is set on it."
+  }
+
+  assert {
+    condition     = toset(keys(module.alerts.activity_log_alert_ids)) == toset(["ala-sym-uks-default-005"])
+    error_message = "The workspace is watched in every direction."
+  }
+}
+
+run "pull_alone_still_watches_the_certificate" {
+  command = plan
+
+  variables {
+    direction          = "pull"
+    splunk_certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+  }
+
+  override_data {
+    target = data.tls_certificate.splunk
+    values = { certificates = [{ not_after = "2027-06-23T10:11:12Z", sha1_fingerprint = "0123456789abcdef0123456789abcdef01234567" }] }
+  }
+
+  assert {
+    condition     = local.alert_rules["sqr-sym-uks-default-cert-005"].enabled
+    error_message = "Splunk signs in to pull, so its certificate is watched."
+  }
+}
+
+run "push_alone_does_not_watch_the_certificate" {
+  command = plan
+
+  variables {
+    direction          = "push"
+    splunk_certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+  }
+
+  override_data {
+    target = data.tls_certificate.splunk
+    values = { certificates = [{ not_after = "2027-06-23T10:11:12Z", sha1_fingerprint = "0123456789abcdef0123456789abcdef01234567" }] }
+  }
+
+  assert {
+    condition     = !local.alert_rules["sqr-sym-uks-default-cert-005"].enabled
+    error_message = "Nothing signs in with the certificate when Splunk only pushes, so its rule stays and does not run."
+  }
+}
+
+run "a_direction_that_is_not_one_of_the_three_is_refused" {
+  command = plan
+
+  variables {
+    direction = "sync"
+  }
+
+  expect_failures = [var.direction]
+}
+
 run "one_alert_about_the_hubs_still_needs_their_metrics" {
   command = plan
 

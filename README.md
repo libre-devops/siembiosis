@@ -47,7 +47,19 @@ Microsoft Sentinel on its own is enough for four of the five: it needs no Micros
 Microsoft Graph hands over its incidents once the workspace is connected to the Defender portal. Raw
 Defender events are the one route that needs a Defender product.
 
-[docs/design.md](docs/design.md) covers each one: what signs in with what, what the Splunk team is
+Splunk's side opens every connection. It pulls the first three routes and pushes the last two, and
+nothing at Microsoft calls into Splunk. Either direction can be taken alone:
+
+| `direction` | What moves | Stacks |
+| --- | --- | --- |
+| `pull` | Microsoft's incidents and events, into Splunk | 01, 03, 05, and 02 and 06 for a test server |
+| `push` | Splunk's alerts and events, into Sentinel | 01, 04, 05, and 02 for a test server |
+| `both`, the default | Both. Each SIEM sees what the other found, and neither changes what the other holds | All of them |
+
+Keeping an incident's state in step between the two, from a SIEM that leads to one that follows, is
+designed and not built: see [Push, pull and sync](docs/design.md#push-pull-and-sync).
+
+[docs/design.md](docs/design.md) covers each route: what signs in with what, what the Splunk team is
 asked to do, and what changes in a private network.
 
 ## Stacks
@@ -98,6 +110,18 @@ export TFSTATE_RESOURCE_GROUP=<resource group> TFSTATE_STORAGE_ACCOUNT=<account>
 It works in the `dev` workspace. To use another, say so: `./ldo-siem --workspace tst apply platform`,
 or set `TF_WORKSPACE`.
 
+To take one direction alone, say so before the first apply. `./ldo-siem stacks` then shows what is left
+out, and plan and apply leave it out too:
+
+```sh
+./ldo-siem set direction pull   # Microsoft to Splunk alone
+./ldo-siem set direction push   # Splunk to Sentinel alone
+./ldo-siem unset direction      # both
+```
+
+A change of direction removes nothing. Destroy the stack you no longer want by name, such as
+`./ldo-siem destroy to-sentinel`.
+
 `./ldo-siem set` keeps a setting in `dev.tfvars.json`, which git ignores, and every later plan and apply
 runs with what is kept there. Keep each setting that way. Terraform takes away whatever an apply does
 not give it, so a setting that lived in one shell is undone by the next apply from another: the tables
@@ -114,7 +138,7 @@ when you need one, and `./ldo-siem <command> --help` what it takes.
 | `./ldo-siem status` | Says whether each route still carries data, and what was found. It ends with 1 when something needs a look, so a schedule can run it |
 | `./ldo-siem prove alerts`, `prove events` | Sends something marked through a route from Splunk, and waits for it in Sentinel |
 | `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
-| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all of them in order, with the settings kept. With the test server in use, `apply all` also keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
+| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all that the `direction` takes in order, with the settings kept. With the test server in use, `apply all` also keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
 | `./ldo-siem certificate rotate`, `retire`, `list` | Changes the certificate Splunk signs in with, with no gap |
 | `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or makes a new one and puts the old one out of use |
 | `./ldo-siem stream show`, `set`, `remove` | Turns Defender's stream of raw events on or off |
