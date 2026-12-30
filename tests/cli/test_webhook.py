@@ -72,9 +72,13 @@ class Webhook(support.Estate):
         self.assertEqual(self.ldo_siem("webhook", "rotate", "--for", "incidents", azure=azure), NEW + "\n")
         self.assertIn("/workflows/logic-sym-uks-dev-incidents-004/regenerateAccessKey", azure.argument(azure.asked[1], "--url"))
         self.assertIn("the Webhook action of the search SIEMbiosis: send changes to Microsoft Sentinel needs it", self.said)
-        # With no test server the Splunk team does it, and nothing is run anywhere.
+        # With no test server the Splunk team does it, and nothing is run anywhere. Nor is it with a test
+        # server whose Splunk was never told to send.
         self.assertFalse(any("run-command" in command for command in azure.asked))
         self.ldo_siem("set", "test_server_enabled", "true")
+        azure = support.Azure(*LogicApp().answers(), (("vm", "run-command", "invoke"), on_server))
+        self.ldo_siem("webhook", "rotate", "--for", "incidents", azure=azure)
+        self.assertFalse(any("run-command" in command for command in azure.asked))
         self.ldo_siem("set", "sync_back", "true")
         app = LogicApp()
         azure = support.Azure(*app.answers(), (("vm", "run-command", "invoke"), on_server))

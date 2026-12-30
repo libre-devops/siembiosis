@@ -79,7 +79,7 @@ def rotate(chosen):
         # Imported here: the server's own commands ask this module for the address.
         from ldo_siem import server, terraform
 
-        if terraform.with_server(chosen.workspace):
+        if terraform.with_server(chosen.workspace) and terraform.sends_back(chosen.workspace):
             print(server.send_back(chosen.workspace, address=after), file=sys.stderr)
         return
     print(
