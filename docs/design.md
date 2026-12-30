@@ -353,6 +353,9 @@ by hand.
   events once the server was built, restarted Splunk with them, kept the certificate the server had
   made, applied the server once more for Azure Monitor Agent when its rule was there, and ran the role
   through a Bastion in 14 seconds.
+- **The same command again changed nothing.** A second `ldo-siem apply all` in that environment took 23
+  minutes. The first five stacks said "No changes" in four of them, nothing was uploaded again, the
+  certificate was already kept, and the role ran in 5 seconds. The rest was the Bastion.
 - **One command proved four routes.** `ldo-siem prove all` wrote an event on the server and found it in
   `SplunkEvents_CL` two minutes later, posted an alert and found its incident after four, and then asked
   Splunk for that incident, which the add-ons had brought from Microsoft Graph and from Sentinel's hub.
@@ -382,6 +385,7 @@ by hand.
 - Alerts through Logic App Standard, on a private address.
 - The other alerts in [05-observability](../stacks/05-observability/README.md) firing, and any of
   them emailing. One has fired and resolved. The estate it fired in gives the action group no address.
-- `ldo-siem stream` against a real estate. Its tests play Azure.
+- `ldo-siem stream set` and `remove` against a real tenant. `show` has run against one, and said that
+  Defender streams nothing out of it. The tests of the other two play Azure.
 - An estate with `direction` set to `pull`, read by a Splunk. Its hub was read as Splunk would.
 - [Deploy](../.github/workflows/deploy.yml), the apply as a button in GitHub. It has not been run.
