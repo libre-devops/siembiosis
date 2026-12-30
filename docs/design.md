@@ -116,6 +116,30 @@ forwarded. Without both, one event goes round for ever, and each side charges fo
 Incidents need a third rule, because Splunk reads every incident, those its own alerts raised included.
 A Splunk alert about an incident Defender already has is kept in the table and raises nothing.
 
+## Watching the routes
+
+A route that stops says nothing. Splunk's certificate expires, and the one the test server makes lasts
+180 days. A hub keeps what Splunk has not read for 7 days and then drops it. Defender's stream is a setting somebody can
+remove. So [05-observability](../stacks/05-observability/README.md) asks the workspace on a timer, and
+emails when the answer is wrong.
+
+| What is watched | What the alert reads | Why that |
+| --- | --- | --- |
+| Splunk reading the hubs, and events reaching them | The namespace's count of messages in and out, sent to the workspace | A metric alert may not fire when a metric reports nothing at all, and nothing at all is the fault here. A query that adds up the rows it finds has an answer either way |
+| A Splunk server sending events | When each server's last row arrived in `SplunkEvents_CL` | The event's own time can be old. The time it arrived cannot |
+| Splunk signing in | Microsoft Entra ID's sign-in logs for the app registration | It is the only trace Splunk leaves when it reads incidents from Microsoft Graph |
+| Rows Azure refused | The errors each data collection rule logs | A row that does not fit is dropped, and the log is the only record |
+| Splunk's certificate | The day it expires, read from the certificate when the stack is applied | Nothing has to be looked up, and nobody types a date |
+| The workspace | Azure Resource Health | Every other alert reads the workspace, so none of them can say it is down |
+
+An alert about something that stopped has to tell a stop from a route nobody uses. Each one looks back
+two days for the last sign of life, and fires only where there was one. Two days is as far as Azure lets
+a rule read, so a route that has been silent for longer raises nothing more.
+
+Azure sends a namespace's metrics to a workspace as one figure for all its hubs, so the two hubs are
+watched as one. A Splunk that cannot reach the Logic App is not watched at all: nothing in Azure knows
+there was an alert.
+
 ## Proven so far
 
 On 25 December 2026, in Azure and a Microsoft 365 E5 tenant, with Splunk 10.4.6 on a server in a private
@@ -157,3 +181,6 @@ The hubs had their shared keys off all along, and for the last part public acces
 - Azure Monitor Agent on a server outside Azure, through Azure Arc.
 - Either sender on Windows.
 - Alerts through Logic App Standard, on a private address.
+- Every alert in [05-observability](../stacks/05-observability/README.md), which has been planned and
+  never applied: each one firing, emailing and resolving. The one for the certificate first, as its query
+  reads no table and Azure's guidance is that a rule's query starts with one.

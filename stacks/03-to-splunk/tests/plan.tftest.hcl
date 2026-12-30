@@ -40,7 +40,7 @@ override_data {
 override_resource {
   target          = module.event_hubs.azurerm_eventhub.this
   override_during = plan
-  values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-003/providers/Microsoft.EventHub/namespaces/evhns-sym-uks-default-bcld-003/eventhubs/evh-sentinel" }
+  values          = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-003/providers/Microsoft.EventHub/namespaces/evhns-sym-uks-default-bclj-003/eventhubs/evh-sentinel" }
 }
 
 run "one_hub_that_only_splunk_reads" {
@@ -63,7 +63,12 @@ run "one_hub_that_only_splunk_reads" {
 
   assert {
     condition     = local.app_name == "sp-sym-uks-default-splunk"
-    error_message = "04-to-sentinel looks for the app registration under this name, when Vector is to sign in as it."
+    error_message = "04-to-sentinel looks for the app registration under this name, when Vector is to sign in as it. 05-observability watches its sign-ins under it."
+  }
+
+  assert {
+    condition     = local.namespace_name == "evhns-sym-uks-default-bclj-003" && local.resource_group_name == "rg-sym-uks-default-003"
+    error_message = "05-observability looks for the namespace under this name, and works its four letters out the same way."
   }
 }
 

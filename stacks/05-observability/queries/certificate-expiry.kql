@@ -1,0 +1,13 @@
+// The certificate Splunk signs in to Microsoft with, once it has WarnBefore or less left. It reads no
+// table: the day comes from the certificate itself, which the stack is given. When the certificate
+// lapses, incidents, Defender's events and Sentinel's tables all stop reaching Splunk, and Vector
+// stops sending.
+//
+// The stack sets ExpiresOn and WarnBefore. The values here are stand-ins, so the query also runs as
+// it stands in Log Analytics.
+let ExpiresOn = datetime(2027-01-01T00:00:00Z);
+let WarnBefore = 30d;
+datatable (Certificate: string) ["The certificate Splunk signs in to Microsoft with"]
+| extend Expires = ExpiresOn, DaysLeft = toint((ExpiresOn - now()) / 1d)
+| where now() > ExpiresOn - WarnBefore
+| project Certificate, Expires, DaysLeft

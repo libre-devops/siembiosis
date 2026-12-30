@@ -1,0 +1,19 @@
+// Rows a data collection rule could not write: Splunk's alerts through the rule 01-platform makes, and
+// Splunk's events through the rule 04-to-sentinel makes. A row that does not fit the rule is dropped,
+// and this log is the only record of it.
+//
+// The empty datatable gives the union a typed leg, so the query returns no rows rather than an error
+// while no rule has logged an error yet.
+//
+// The stack sets Rules. The value here is its default, so the query also runs as it stands in Log
+// Analytics.
+let Rules = dynamic(["dcr-sym-uks-dev-001", "dcr-sym-uks-dev-004"]);
+let Errors = union isfuzzy=true
+    (datatable (TimeGenerated: datetime, Rule: string, Stream: string, Operation: string, Message: string) []),
+    (DCRLogErrors
+    | project TimeGenerated, Rule = tostring(split(_ResourceId, "/")[-1]), Stream = InputStreamId, Operation = OperationName, Message);
+Errors
+| where Rule in~ (Rules)
+| summarize Refused = count(), LastRefused = max(TimeGenerated), Message = take_any(Message) by Rule, Stream, Operation
+| project Rule, Stream, Operation, Message, Refused, LastRefused
+| order by LastRefused desc

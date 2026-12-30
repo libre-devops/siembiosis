@@ -1,0 +1,19 @@
+// Sign-ins by Splunk's app registration that Microsoft Entra ID refused, by what was signed in to and
+// why. An expired or replaced certificate shows here first, before anything else notices.
+//
+// It reads Microsoft Entra ID's service principal sign-in logs, which reach the workspace only when
+// the tenant sends them. The empty datatable gives the union a typed leg, so the query returns no
+// rows rather than an error while the table does not exist.
+//
+// The stack sets App. The value here is its default, so the query also runs as it stands in Log
+// Analytics.
+let App = "sp-sym-uks-dev-splunk";
+let SignIns = union isfuzzy=true
+    (datatable (TimeGenerated: datetime, SignedInAs: string, Resource: string, Result: string, Reason: string) []),
+    (AADServicePrincipalSignInLogs
+    | project TimeGenerated, SignedInAs = ServicePrincipalName, Resource = ResourceDisplayName, Result = tostring(ResultType), Reason = ResultDescription);
+SignIns
+| where SignedInAs =~ App and Result != "0"
+| summarize Refused = count(), LastRefused = max(TimeGenerated), Reason = take_any(Reason) by Resource, ErrorCode = Result
+| project Resource, ErrorCode, Reason, Refused, LastRefused
+| order by LastRefused desc
