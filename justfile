@@ -2,7 +2,7 @@
 # Run `just` to list the recipes, and `just tools` to see which of the tools they need are here.
 #
 # The checks need bash, Python 3, Terraform (through tfenv or tenv, or the version .terraform-version
-# names on PATH), tflint, trivy, gitleaks, shellcheck, PowerShell 7 and podman or docker. None of them signs in to
+# names on PATH), tflint, trivy, tfpolicy, gitleaks, shellcheck, PowerShell 7 and podman or docker. None of them signs in to
 # Azure: each stack is initialised without its backend, and nothing is planned or applied. They walk
 # stacks/*/, so a new stack needs no change here, and a folder that is only a README yet is passed over.
 #
@@ -39,7 +39,7 @@ default:
 # Which of the tools the recipes need are on this machine, and at what version.
 [group('start here')]
 tools:
-    @for tool in bash python3 terraform tflint trivy gitleaks shellcheck pwsh az "{{ container }}"; do \
+    @for tool in bash python3 terraform tflint trivy tfpolicy gitleaks shellcheck pwsh az "{{ container }}"; do \
       if command -v "$tool" > /dev/null 2>&1; then \
         case "$tool" in \
           terraform) version="$(terraform version 2>&1 || true)" ;; \
@@ -95,7 +95,7 @@ lint: check
 # trivy's misconfiguration checks over the whole repository: a HIGH or CRITICAL finding fails.
 [group('check')]
 scan: check
-    trivy config --severity HIGH,CRITICAL --exit-code 1 .
+    trivy config --ignorefile .trivyignore.yaml --severity HIGH,CRITICAL --exit-code 1 .
 
 # TF_WORKSPACE is left out: the tests expect the names of the default workspace.
 [doc('terraform test in every stack that has tests, with every provider mocked')]
@@ -108,6 +108,11 @@ test: check
       env -u TF_WORKSPACE terraform -chdir="$d" test || failed="$failed ${d%/}"; \
     done; \
     [ -z "$failed" ] || { echo "Failed:$failed" >&2; exit 1; }
+
+# The Terraform policies that hold SIEMbiosis's boundaries, and their tests: format, the Libre DevOps rules, the providers' schemas, and proof that a test depends on every condition and filter. No plan is judged: that takes a policy set.
+[group('check')]
+policy:
+    pwsh -NoProfile -Command "\$ErrorActionPreference = 'Stop'; Import-Module LibreDevOpsHelpers -Force; Set-LdoLogFormat -Format Text; Invoke-LdoTfPolicyCheck -PolicyPath policies -TestPath tests/policies"
 
 # The scripts' own tests.
 [group('check')]
@@ -154,7 +159,7 @@ links:
 
 # Everything CI checks.
 [group('check')]
-ci: check lint scan test test-scripts test-cli vector shell pwsh-analyze secrets dashes links
+ci: check lint scan test policy test-scripts test-cli vector shell pwsh-analyze secrets dashes links
 
 # Export every page of each diagram in docs/diagrams as an SVG GitHub shows, with the diagram embedded so draw.io still opens it.
 [group('housekeeping')]

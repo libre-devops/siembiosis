@@ -96,6 +96,9 @@ way in.
 | Splunk alerts to Sentinel | Push | Splunk, as each alert fires | The Logic App's signed address | 443 | The signature in the address, from the addresses you list |
 | Splunk events to Sentinel | Push | The sender on Splunk's server | The data collection endpoint | 443 | The server's own identity, or with Vector the app registration's certificate |
 
+Each boundary is also a [Terraform policy](../policies/README.md), so a plan that opens a way into
+Splunk's network, lets Splunk write where it only reads, or opens the Logic App to anybody is reported.
+
 Three more pushes never leave Microsoft's cloud: Defender to its Event Hub, the data export rule to its
 Event Hub, and the Logic App to the Logs Ingestion API. An Event Hub is what turns Microsoft's push into
 Splunk's pull. Microsoft writes when it has something, Splunk reads when it can, and the hub keeps what is
