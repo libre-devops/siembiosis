@@ -1,6 +1,6 @@
 # Contributing
 
-Issues, fixes and suggestions are welcome.
+Issues, fixes and suggestions for SIEMbiosis are welcome.
 
 ## Making a change
 

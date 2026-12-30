@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Only `main` receives security fixes. The repository is a reference implementation, not a released
+Only `main` receives security fixes. SIEMbiosis is a reference implementation, not a released
 product.
 
 ## Scope

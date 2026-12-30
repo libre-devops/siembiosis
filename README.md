@@ -7,7 +7,7 @@
   </picture>
 </a>
 
-# siembiosis
+# SIEMbiosis
 
 Microsoft Sentinel, Microsoft Defender XDR and Splunk, sharing security data both ways. Small
 Terraform stacks, built from the Libre DevOps modules.
@@ -21,7 +21,7 @@ Terraform stacks, built from the Libre DevOps modules.
 
 ---
 
-For teams that run Sentinel and Splunk side by side. Incidents and raw events go from Microsoft to
+SIEMbiosis is for teams that run Sentinel and Splunk side by side. Incidents and raw events go from Microsoft to
 Splunk, and alerts and raw events go from Splunk to Sentinel. Each route signs in with a managed
 identity where the products allow one.
 
@@ -95,6 +95,6 @@ The checks and the way the stacks are laid out come from the
 incidents into tickets. [CONTRIBUTING.md](CONTRIBUTING.md) says how to propose a change, and
 [SECURITY.md](SECURITY.md) how to report a vulnerability.
 
-Splunk, Microsoft Sentinel and Microsoft Defender are trademarks of their owners. This project is
+Splunk, Microsoft Sentinel and Microsoft Defender are trademarks of their owners. SIEMbiosis is
 affiliated with neither company and contains no Splunk software: download the add-ons from Splunkbase
 and bring your own licence.
