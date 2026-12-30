@@ -242,7 +242,11 @@ def prove_all(chosen, names, logs):
     if FROM_GRAPH in found:
         print(f"Splunk has it from Microsoft Graph, as {FROM_GRAPH}.")
     else:
-        print(f"Splunk does not have it from Microsoft Graph. {complained}".rstrip(), file=sys.stderr)
+        print(
+            "Splunk does not have it from Microsoft Graph, which holds Microsoft Sentinel's incidents only where the workspace is connected to the Defender portal. "
+            f"{complained}".rstrip(),
+            file=sys.stderr,
+        )
         ended = 1
     if not hub:
         print("SecurityIncident is not among sentinel_tables, so it is not looked for from Sentinel's hub.")
