@@ -1,0 +1,28 @@
+// Events reached the event hubs within the time the rule reads, which is two days, and none has for
+// QuietFor. Defender's stream is a setting of the tenant that Terraform does not hold, and a data
+// export rule can be switched off: either way the hubs simply stop filling.
+//
+// Azure sends a namespace's metrics here as one figure for all its hubs. With the hub for Sentinel's
+// tables as well as the one for Defender's events, the alert fires when nothing reaches either.
+//
+// The metric's name is read with its spaces taken out, so it is found whether Azure writes the name
+// its API uses or the one the portal shows.
+//
+// The empty datatable gives the union a typed leg, so the query returns no rows rather than an error
+// while no metric has arrived yet.
+//
+// The stack sets Hubs and QuietFor. The values here are its defaults, so the query also runs as it
+// stands in Log Analytics once Hubs is your namespace's name.
+let Hubs = "evhns-sym-uks-dev-abcd-003";
+let QuietFor = 6h;
+let Messages = union isfuzzy=true
+    (datatable (TimeGenerated: datetime, Namespace: string, Metric: string, Total: real) []),
+    (AzureMetrics
+    | where ResourceProvider =~ "MICROSOFT.EVENTHUB"
+    | project TimeGenerated, Namespace = Resource, Metric = replace_string(MetricName, " ", ""), Total);
+Messages
+| where Namespace =~ Hubs and Metric =~ "IncomingMessages" and Total > 0
+| summarize LastArrived = max(TimeGenerated) by Namespace
+| where LastArrived < ago(QuietFor)
+| extend HoursQuiet = round((now() - LastArrived) / 1h, 1)
+| project Namespace = tolower(Namespace), LastArrived, HoursQuiet

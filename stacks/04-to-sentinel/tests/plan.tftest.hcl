@@ -222,6 +222,11 @@ run "the_agent_is_given_a_folder_for_every_month" {
     condition     = local.resource_group_name == "rg-sym-uks-default-004" && local.events_rule_name == "dcr-sym-uks-default-004"
     error_message = "02-splunk makes the rule's id from these names, for the agent on its server."
   }
+
+  assert {
+    condition     = toset(keys(module.diagnostics.diagnostic_setting_names)) == toset(["events-rule"])
+    error_message = "The rule's errors go to the workspace, where 05-observability looks for a row it refused."
+  }
 }
 
 run "a_folder_on_windows" {

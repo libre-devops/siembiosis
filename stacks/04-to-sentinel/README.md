@@ -14,6 +14,7 @@ tables they land in.
 | Analytics rule `Splunk alert` | `libre-devops/sentinel-alert-rule/azurerm` | Runs every minute. Each of Splunk's alerts becomes a Sentinel alert with an incident. |
 | Analytics rule `Splunk alert not written` | `libre-devops/sentinel-alert-rule/azurerm` | Raises an incident when the Logic App could not write an alert. |
 | Data collection rule `dcr-<short>-<loc>-<env>-004` | `libre-devops/data-collection/azurerm` | Says which files Azure Monitor Agent reads on a Splunk server, and shapes each line into `SplunkEvents_CL`. |
+| A diagnostic setting on the events' rule | `libre-devops/diagnostic-settings/azurerm` | Sends the rule's errors to the workspace, where [05-observability](../05-observability/README.md) looks for a row it refused. |
 | `Monitoring Metrics Publisher` on the events' rule | `libre-devops/role-assignment/azurerm` | Only with `vector_identity`. |
 
 ## Alerts

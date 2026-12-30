@@ -1,0 +1,17 @@
+// Servers that sent Splunk's events within the time the rule reads, which is two days, and have sent
+// none for QuietFor. A server that never sent any is not listed, so the alert stays quiet until the
+// route is in use. After two days of silence the server drops out and its alert resolves: it has been
+// said by then.
+//
+// The time is when the row arrived, not the event's own time, which TimeGenerated holds: a server that
+// sends its events late is still sending.
+//
+// The stack sets QuietFor from events_quiet_hours. The value here is its default, so the query also
+// runs as it stands in Log Analytics.
+let QuietFor = 6h;
+SplunkEvents_CL
+| summarize LastArrived = max(ingestion_time()) by Computer
+| where LastArrived < ago(QuietFor)
+| extend HoursQuiet = round((now() - LastArrived) / 1h, 1)
+| project Computer, LastArrived, HoursQuiet
+| order by LastArrived asc

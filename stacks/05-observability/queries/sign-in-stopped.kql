@@ -1,0 +1,25 @@
+// What Splunk's app registration signed in to within the time the rule reads, which is two days, and
+// has not signed in to for QuietFor. Splunk's add-ons sign in to Microsoft Graph for incidents and to
+// Azure Event Hubs for the hubs, and Vector signs in to Azure Monitor. Each is a row of its own, so
+// the alert names the one that stopped. An expired certificate, an add-on that is switched off and a
+// Splunk that is down all look the same from here.
+//
+// It reads Microsoft Entra ID's service principal sign-in logs, which reach the workspace only when
+// the tenant sends them. The empty datatable gives the union a typed leg, so the query returns no
+// rows rather than an error while the table does not exist.
+//
+// The stack sets App and QuietFor. The values here are its defaults, so the query also runs as it
+// stands in Log Analytics.
+let App = "sp-sym-uks-dev-splunk";
+let QuietFor = 30h;
+let SignIns = union isfuzzy=true
+    (datatable (TimeGenerated: datetime, SignedInAs: string, Resource: string, Result: string) []),
+    (AADServicePrincipalSignInLogs
+    | project TimeGenerated, SignedInAs = ServicePrincipalName, Resource = ResourceDisplayName, Result = tostring(ResultType));
+SignIns
+| where SignedInAs =~ App and Result == "0"
+| summarize LastSignIn = max(TimeGenerated) by Resource
+| where LastSignIn < ago(QuietFor)
+| extend HoursQuiet = round((now() - LastSignIn) / 1h, 1)
+| project Resource, LastSignIn, HoursQuiet
+| order by LastSignIn asc

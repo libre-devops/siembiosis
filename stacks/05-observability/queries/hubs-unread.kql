@@ -1,0 +1,31 @@
+// Events have reached the event hubs and nothing has read any for QuietFor. It reads the namespace's
+// own count of messages in and out, which the stack sends to the workspace. Events that arrived
+// within the last hour are left out, so a reader that is only a little behind does not fire it.
+//
+// Azure sends a namespace's metrics here as one figure for all its hubs. With the hub for Sentinel's
+// tables as well as the one for Defender's events, the alert fires when neither is read, and stays
+// quiet while either is.
+//
+// The metric's name is read with its spaces taken out, so it is found whether Azure writes the name
+// its API uses or the one the portal shows.
+//
+// The empty datatable gives the union a typed leg, so the query returns no rows rather than an error
+// while no metric has arrived yet.
+//
+// The stack sets Hubs and QuietFor. The values here are its defaults, so the query also runs as it
+// stands in Log Analytics once Hubs is your namespace's name.
+let Hubs = "evhns-sym-uks-dev-abcd-003";
+let QuietFor = 6h;
+let Messages = union isfuzzy=true
+    (datatable (TimeGenerated: datetime, Namespace: string, Metric: string, Total: real) []),
+    (AzureMetrics
+    | where ResourceProvider =~ "MICROSOFT.EVENTHUB"
+    | project TimeGenerated, Namespace = Resource, Metric = replace_string(MetricName, " ", ""), Total);
+Messages
+| where Namespace =~ Hubs and TimeGenerated > ago(QuietFor)
+| summarize
+    Arrived = sumif(Total, Metric =~ "IncomingMessages" and TimeGenerated < ago(1h)),
+    Read = sumif(Total, Metric =~ "OutgoingMessages")
+    by Namespace
+| where Arrived > 0 and Read == 0
+| project Namespace = tolower(Namespace), Arrived, Read

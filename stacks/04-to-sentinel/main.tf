@@ -171,6 +171,21 @@ module "events_rule" {
   }
 }
 
+# The rule's errors (DCRLogErrors), sent to the workspace: a row the rule could not write is dropped,
+# and this is the only record of it. 01-platform does the same for the rule that takes alerts.
+module "diagnostics" {
+  source  = "libre-devops/diagnostic-settings/azurerm"
+  version = "~> 5.1"
+
+  log_analytics_workspace_id = data.azurerm_log_analytics_workspace.sentinel.id
+
+  diagnostic_settings = {
+    "events-rule" = {
+      target_resource_id = module.events_rule.data_collection_rule_ids[local.events_rule_name]
+    }
+  }
+}
+
 module "vector_writes_events" {
   source  = "libre-devops/role-assignment/azurerm"
   version = "~> 5.3"

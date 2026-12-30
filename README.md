@@ -53,6 +53,7 @@ asked to do, and what changes in a private network.
 | [02-splunk](stacks/02-splunk/README.md) | A Splunk server to test against. Leave it out if you have Splunk |
 | [03-to-splunk](stacks/03-to-splunk/README.md) | Incidents, Defender events and Sentinel tables on their way to Splunk |
 | [04-to-sentinel](stacks/04-to-sentinel/README.md) | Splunk alerts and events on their way to Sentinel |
+| [05-observability](stacks/05-observability/README.md) | Alerts that email you when a route goes quiet, or Splunk's certificate is about to expire |
 
 A stack finds what another one built by its name, so no id or address is copied from one to the next. Keep
 `short`, `loc` and the workspace the same in each.
