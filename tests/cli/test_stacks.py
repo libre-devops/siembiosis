@@ -16,7 +16,7 @@ FOLDERS = ("01-platform", "02-splunk", "03-to-splunk", "04-to-sentinel", "05-obs
 HERE = "203.0.113.7"
 
 
-def azure(server=NEW, applies=0, rule=True, blobs=()):
+def azure(server=NEW, applies=0, rule=True, blobs=(), more=()):
     """An Azure with a test server that holds a certificate, its storage account, and the rule its agent fetches."""
 
     def on_server(command):
@@ -28,6 +28,7 @@ def azure(server=NEW, applies=0, rule=True, blobs=()):
         (("resource", "list"), ["/subscriptions/x/dcr"] if rule else support.Refuse("(ResourceGroupNotFound) Resource group could not be found.")),
         (("storage", "blob", "list"), list(blobs)),
         (("storage", "blob", "upload"), {}),
+        *more,
         applies=applies,
     )
 
@@ -299,9 +300,41 @@ class Stacks(support.Estate):
         played = azure()
         self.ldo_siem("apply", "splunk", azure=played)
         self.ldo_siem("plan", azure=played)
+        self.assertEqual(played.asked, [])
         self.ldo_siem("destroy", "all", azure=played)
         self.assertEqual(ran(played), [("apply", "02-splunk"), ("plan", "all"), ("destroy", "all")])
+
+    def test_a_destroy_first_takes_the_test_server_off_the_rule_azure_would_not_delete(self):
+        machine = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-dev-002/providers/Microsoft.Compute/virtualMachines/vm-app-sym-uks-dev-002"
+        ours = f"{machine}/providers/Microsoft.Insights/dataCollectionRuleAssociations/dcra-vminsights-vm-app-sym-uks-dev-002"
+        theirs = f"{machine}/providers/Microsoft.Insights/dataCollectionRuleAssociations/somebody-elses"
+        on = [
+            # Azure gives a rule's id in whatever case it was written with.
+            {"id": ours, "rule": "/subscriptions/0/resourcegroups/RG-SYM-UKS-DEV-004/providers/microsoft.insights/datacollectionrules/dcr-sym-uks-dev-004"},
+            {"id": theirs, "rule": "/subscriptions/0/resourceGroups/rg-other/providers/Microsoft.Insights/dataCollectionRules/dcr-other"},
+        ]
+        for stack in ("all", "to-sentinel"):
+            self.ldo_siem("set", "azure_monitor_agent_enabled", "true")
+            played = azure(more=((("rest", "--method get", "dataCollectionRuleAssociations"), on), (("rest", "--method delete"), "")))
+            printed = self.ldo_siem("destroy", stack, azure=played)
+            self.assertIn("Took vm-app-sym-uks-dev-002 off the rule dcr-sym-uks-dev-004", printed)
+            deleted = [played.argument(command, "--url") for command in played.asked if "delete" in command]
+            self.assertEqual(deleted, [f"https://management.azure.com{ours}?api-version=2022-06-01"])
+            # The rule goes after the machine is off it, and the agent is not kept for a rule that is gone.
+            self.assertEqual(len(ran(played)), 1)
+            self.assertNotIn("azure_monitor_agent_enabled", self.kept())
+
+    def test_a_destroy_that_leaves_the_rule_asks_nothing_about_the_server(self):
+        played = azure()
+        self.ldo_siem("destroy", "observability", azure=played)
         self.assertEqual(played.asked, [])
+        # And where there is no server, or it is on no such rule, the destroy goes on and nothing is changed.
+        self.ldo_siem("set", "azure_monitor_agent_enabled", "true")
+        for on in ([], support.Refuse("(ResourceNotFound) The Resource was not found.")):
+            played = azure(more=((("rest", "--method get", "dataCollectionRuleAssociations"), on),))
+            self.assertNotIn("Took", self.ldo_siem("destroy", azure=played))
+            self.assertEqual(ran(played), [("destroy", "all")])
+            self.assertEqual(self.kept()["azure_monitor_agent_enabled"], True)
 
 
 if __name__ == "__main__":

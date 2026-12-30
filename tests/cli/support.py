@@ -65,7 +65,8 @@ class Azure:
 
     def __init__(self, *answers, applies=0):
         # "account show" as one phrase: a storage command has --account-name and --only-show-errors in it.
-        self.answers = [(("account show",), SUBSCRIPTION), *answers]
+        # Last of all, no test server to take off a rule, which is what a destroy asks about first.
+        self.answers = [(("account show",), SUBSCRIPTION), *answers, (("dataCollectionRuleAssociations",), Refuse("(ResourceGroupNotFound) Resource group could not be found."))]
         self.asked, self.applied, self.applies = [], [], applies
 
     def __call__(self, command, env=None, **_):

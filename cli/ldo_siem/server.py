@@ -41,6 +41,10 @@ EVENTS_APP = ("04-to-sentinel", "splunk-server", "siembiosis_events")
 
 AGENT = "azure_monitor_agent_enabled"
 
+# Where Azure is asked which rules a machine is on, and the version of that question.
+AZURE = "https://management.azure.com"
+ASSOCIATIONS = "2022-06-01"
+
 # A new role or a new address on the account takes a minute or two to apply, and until then it says no.
 PATIENCE_SECONDS = 180
 PAUSE_SECONDS = 15
@@ -91,6 +95,34 @@ def keep_agent(workspace):
         return None
     estate.write_settings(workspace, {**estate.read_settings(workspace), AGENT: True})
     return f"Kept as {AGENT}: true. The rule the agent fetches is there, so 02-splunk puts the agent on the server."
+
+
+def let_go(workspace):
+    """Take the test server off the rule 04-to-sentinel made, and say so. Nothing where it is on no such rule.
+
+    02-splunk puts the server on that rule and 04-to-sentinel is destroyed first, and Azure deletes no
+    rule a machine is still on. A machine somebody else put on the rule is theirs, and is left there:
+    Azure names it when it refuses.
+    """
+    names = estate.Names(workspace)
+    machine = f"/subscriptions/{estate.subscription()}/resourceGroups/{names.server_group}/providers/Microsoft.Compute/virtualMachines/{names.server}"
+    try:
+        on = estate.az("rest", "--method", "get", "--url", f"{AZURE}{machine}/providers/Microsoft.Insights/dataCollectionRuleAssociations?api-version={ASSOCIATIONS}", "--query", "value[].{id: id, rule: properties.dataCollectionRuleId}")
+    except estate.Refused as refused:
+        if estate.absent(refused):
+            return None
+        raise
+    rule = f"/resourceGroups/{names.to_sentinel_group}/providers/Microsoft.Insights/dataCollectionRules/{names.events_rule}".lower()
+    taken = [found["id"] for found in on or [] if (found["rule"] or "").lower().endswith(rule)]
+    if not taken:
+        return None
+    for association in taken:
+        estate.az("rest", "--method", "delete", "--url", f"{AZURE}{association}?api-version={ASSOCIATIONS}")
+    # With no rule to fetch there is no agent to keep: the next apply of everything keeps it again.
+    kept = estate.read_settings(workspace)
+    if kept.pop(AGENT, None) is not None:
+        estate.write_settings(workspace, kept)
+    return f"Took {names.server} off the rule {names.events_rule}, which Azure does not delete while a machine is on it. {AGENT} is no longer kept."
 
 
 def beside(folder=None):
