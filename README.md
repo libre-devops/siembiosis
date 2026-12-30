@@ -116,6 +116,10 @@ export TFSTATE_RESOURCE_GROUP=<resource group> TFSTATE_STORAGE_ACCOUNT=<account>
 It works in the `dev` workspace. To use another, say so: `./ldo-siem --workspace tst apply platform`,
 or set `TF_WORKSPACE`.
 
+Let one plan, apply or destroy finish before the next starts on the same machine, `certificate rotate`
+and `retire` included, since both apply. Each opens the state account to the machine's address while it
+runs and shuts it when it ends, so the first of two to finish would shut the second out.
+
 To take one direction alone, say so before the first apply. `./ldo-siem stacks` then shows what is left
 out, and plan and apply leave it out too:
 
