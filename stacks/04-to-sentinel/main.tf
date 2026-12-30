@@ -179,7 +179,7 @@ module "vector_writes_events" {
   role_assignments = {
     events = {
       scope          = module.events_rule.data_collection_rule_ids[local.events_rule_name]
-      principal_ids  = [var.vector_identity.object_id]
+      principal_ids  = [local.vector_identity.object_id]
       principal_type = "ServicePrincipal"
       role_names     = ["Monitoring Metrics Publisher"]
     }

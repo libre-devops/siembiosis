@@ -12,11 +12,11 @@ tables you list.
 | Event Hubs namespace, with the hub `evh-defender` | `libre-devops/event-hubs/azurerm` | Shared keys off. Splunk has a consumer group of its own, and each hub keeps events for 7 days. |
 | `Azure Event Hubs Data Receiver` on each hub | `libre-devops/role-assignment/azurerm` | For the app registration. |
 | The hub `evh-sentinel`, and a data export rule on the workspace | `libre-devops/log-analytics-data-export/azurerm` | Only with `sentinel_tables`. |
-| A private endpoint to the hubs | `libre-devops/private-endpoint/azurerm` | Only with `private_endpoint`. |
+| A private endpoint to the hubs | `libre-devops/private-endpoint/azurerm` | Only with `private_endpoint` or `test_server_enabled`. |
 | A storage account for Defender | `libre-devops/storage-account/azurerm` | Only with `defender_storage_enabled`. |
 
 The app registration can also send Splunk's raw events to Sentinel, from a server without Azure Arc:
-[04-to-sentinel](../04-to-sentinel/README.md#events) takes the `splunk_identity` output.
+[04-to-sentinel](../04-to-sentinel/README.md#events) finds it by name.
 
 The app registration and its permission need a role that can consent for the whole tenant, such as
 Privileged Role Administrator.
@@ -24,10 +24,13 @@ Privileged Role Administrator.
 ## Use it
 
 **1. Get Splunk's public certificate.** Whoever runs Splunk makes the pair, keeps the private key and
-gives you the certificate. For the server `02-splunk` builds, `just certificate` prints it.
+gives you the certificate. For the server `02-splunk` builds, `just certificate` prints it, and
+`test_server_enabled` gives that server a private endpoint to the hubs. The stack finds its network by name,
+so there are no ids to copy.
 
 ```sh
 export TF_VAR_splunk_certificate="$(just certificate)"
+export TF_VAR_test_server_enabled=true   # only with the server 02-splunk builds
 just apply to-splunk
 ```
 
@@ -79,10 +82,11 @@ you destroy the stack: Defender keeps the setting when its hub is gone.
 | `event_hub_public_network_access_enabled` | `true` | `false` leaves only private endpoints and Microsoft's trusted services. Defender's events and the Sentinel tables still arrive. |
 | `event_hub_retention_days` | `7` | How long a hub keeps an event, and so how long Splunk can be down without losing one. |
 | `sentinel_tables` | none | The Sentinel tables to send. A table Splunk writes to is refused. |
-| `private_endpoint` | none | The subnet and network Splunk reaches the hubs from. `02-splunk` has an output for it. |
+| `private_endpoint` | none | The subnet and network Splunk reaches the hubs from, for a Splunk of your own. |
+| `test_server_enabled` | `false` | `true` when `02-splunk` is applied here. Its server gets the private endpoint, in that stack's network. |
 | `event_hub_keys_enabled` | `false` | Turns the namespace's shared keys on. Splunk never needs them. |
 | `defender_storage_enabled` | `false` | A storage account for Defender to stream to instead. |
-| `short`, `loc`, `location` | `sym`, `uks`, `uksouth` | The names and the region. |
+| `short`, `loc`, `location` | `sym`, `uks`, `uksouth` | The names and the region. Keep them the same in every stack: that is how the stacks find each other. |
 
 [The design](../../docs/design.md#microsoft-to-splunk) says how each route works, and what is still to
 prove.

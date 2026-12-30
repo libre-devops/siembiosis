@@ -11,6 +11,13 @@ locals {
   dcr_name         = "dcr-${var.short}-${var.loc}-${local.env}-001"
   alert_stream     = "Custom-SplunkAlerts_CL"
 
+  # The names 02-splunk gives its resource group and the address its server calls from.
+  test_server_rg_name = "rg-${var.short}-${var.loc}-${local.env}-002"
+  test_server_ip_name = "pip-${var.short}-${var.loc}-${local.env}-002"
+
+  # The name 03-to-splunk gives the app registration Splunk signs in as.
+  splunk_app_name = "sp-${var.short}-${var.loc}-${local.env}-splunk"
+
   # The Logic App exactly as the portal's code view shows it. What it sends is read back out of it, so
   # that upstream.tf can hold it against the rule.
   definition      = file("${path.module}/workflows/splunk-alert.json")
@@ -59,6 +66,17 @@ locals {
     ]
   }
 
-  # Azure takes ranges, so a single address becomes a range of one.
-  callers = [for a in var.splunk_ip_addresses : strcontains(a, "/") ? a : "${a}/32"]
+  # Azure takes ranges, so a single address becomes a range of one. The address of the server 02-splunk
+  # built joins the ones you list.
+  callers = concat(
+    [for a in var.splunk_ip_addresses : strcontains(a, "/") ? a : "${a}/32"],
+    [for ip in data.azurerm_public_ip.test_server : "${ip.ip_address}/32"],
+  )
+
+  # Who Vector signs in as: the app registration you name, or the one 03-to-splunk made.
+  vector_identity = var.vector_identity == null ? null : {
+    client_id   = coalesce(var.vector_identity.client_id, one(data.azuread_service_principal.splunk[*].client_id))
+    object_id   = coalesce(var.vector_identity.object_id, one(data.azuread_service_principal.splunk[*].object_id))
+    certificate = var.vector_identity.certificate
+  }
 }

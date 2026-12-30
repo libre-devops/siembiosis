@@ -32,6 +32,10 @@ locals {
   # reads unless told otherwise.
   events_folder = "/var/siembiosis/events"
 
+  # The rule 04-to-sentinel makes for Splunk's events, by the names that stack gives it. It is not looked
+  # up: 04-to-sentinel is destroyed before this stack, and a rule that is gone would stop the destroy.
+  events_rule_id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/rg-${var.short}-${var.loc}-${local.env}-004/providers/Microsoft.Insights/dataCollectionRules/dcr-${var.short}-${var.loc}-${local.env}-004"
+
   # The private addresses the VM reaches: the vault for one password, the account for its files.
   private_dns_zones = {
     vault = "privatelink.vaultcore.azure.net"

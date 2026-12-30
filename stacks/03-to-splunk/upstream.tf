@@ -12,3 +12,26 @@ data "azurerm_log_analytics_workspace" "sentinel" {
     }
   }
 }
+
+# The network 02-splunk built for its server, found by name. Only that server's private endpoint needs it.
+data "azurerm_virtual_network" "test_server" {
+  count = var.test_server_enabled ? 1 : 0
+
+  name                = local.test_server_vnet_name
+  resource_group_name = local.test_server_rg_name
+
+  lifecycle {
+    postcondition {
+      condition     = self.location == var.location
+      error_message = "The server's network is in ${self.location} and this stack in ${var.location}. Azure puts a private endpoint in the region of its network."
+    }
+  }
+}
+
+data "azurerm_subnet" "test_server" {
+  count = var.test_server_enabled ? 1 : 0
+
+  name                 = local.test_server_subnet_name
+  virtual_network_name = data.azurerm_virtual_network.test_server[0].name
+  resource_group_name  = local.test_server_rg_name
+}

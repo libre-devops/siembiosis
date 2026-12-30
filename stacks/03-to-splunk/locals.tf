@@ -23,6 +23,18 @@ locals {
   platform_rg_name = "rg-${var.short}-${var.loc}-${local.env}-001"
   workspace_name   = "log-${var.short}-${var.loc}-${local.env}-001"
 
+  # The names 02-splunk gives its network, and the subnet it keeps for private endpoints.
+  test_server_rg_name     = "rg-${var.short}-${var.loc}-${local.env}-002"
+  test_server_vnet_name   = "vnet-${var.short}-${var.loc}-${local.env}-002"
+  test_server_subnet_name = "snet-pep-${local.test_server_vnet_name}"
+
+  # Where Splunk's private endpoint goes: the network you name, or the one 02-splunk built.
+  private_endpoint = var.test_server_enabled ? {
+    subnet_id           = data.azurerm_subnet.test_server[0].id
+    virtual_network_id  = data.azurerm_virtual_network.test_server[0].id
+    private_dns_zone_id = tostring(null)
+  } : var.private_endpoint
+
   dns_link_name    = "pdnsvnl-${var.short}-${var.loc}-${local.env}-003"
   private_dns_zone = "privatelink.servicebus.windows.net"
 }

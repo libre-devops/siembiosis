@@ -194,7 +194,7 @@ certificate:
       --scripts 'cat /etc/siembiosis/siembiosis.crt.pem' --query 'value[0].message' --output tsv \
       | sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p'
 
-# The address is signed: whoever holds it can post an alert, from the addresses splunk_ip_addresses lists.
+# The address is signed: whoever holds it can post an alert, from the addresses 04-to-sentinel lets call.
 [doc('Print the address Splunk posts its alerts to, from 04-to-sentinel. Keep it as you would a password')]
 [group('deploy')]
 webhook:

@@ -28,6 +28,13 @@ variable "admin_ip_rules" {
   }
 }
 
+variable "azure_monitor_agent_enabled" {
+  description = "Put Azure Monitor Agent on the VM, to send on what Splunk writes to its events folder. The agent fetches the rule 04-to-sentinel makes for Splunk's events, which is known by its name, so apply that stack first."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "cost_centre" {
   description = "Cost centre, for the tag module."
   type        = string
@@ -58,17 +65,6 @@ variable "deployed_repo" {
   description = "Repository this was deployed from, for the tag module."
   type        = string
   default     = "siembiosis"
-}
-
-variable "events_rule_id" {
-  description = "Resource id of the data collection rule for Splunk's events, which is the events_rule_id output of 04-to-sentinel. With it, Azure Monitor Agent goes on the VM and sends on what Splunk writes to its events folder."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.events_rule_id == null || can(regex("(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Insights/dataCollectionRules/[^/]+$", var.events_rule_id))
-    error_message = "events_rule_id must be the resource id of a data collection rule."
-  }
 }
 
 variable "loc" {

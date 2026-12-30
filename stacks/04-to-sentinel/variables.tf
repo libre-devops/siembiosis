@@ -70,7 +70,7 @@ variable "splunk_events_folder" {
 }
 
 variable "splunk_ip_addresses" {
-  description = "The public addresses Splunk's search heads call from, each an IPv4 address or a range such as 203.0.113.0/28. For the server 02-splunk builds, use that stack's egress_ip_address output. With an empty list (the default) Splunk cannot call."
+  description = "The public addresses Splunk's search heads call from, each an IPv4 address or a range such as 203.0.113.0/28. For the server 02-splunk builds, set test_server_enabled instead, and its address is added. With an empty list (the default) nobody else can call."
   type        = list(string)
   default     = []
   nullable    = false
@@ -98,12 +98,24 @@ variable "splunk_server_ids" {
   }
 }
 
+variable "test_server_enabled" {
+  description = "Set to true when 02-splunk is applied in this environment. The address its server calls from is then found by name, and may call the webhook along with splunk_ip_addresses."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "vector_identity" {
-  description = "The app registration Vector signs in as, for a server without Azure Arc: the client id of the application and the object id of its service principal. The splunk_identity output of 03-to-splunk is the one Splunk already has a certificate for. certificate is where the server keeps that certificate, with its private key, as a PFX file."
+  description = "The app registration Vector signs in as, for a server without Azure Arc. Leave both ids out, as in {}, for the one 03-to-splunk made, which Splunk already has a certificate for: it is found by name. For another, give the client id of the application and the object id of its service principal. certificate is where the server keeps the certificate, with its private key, as a PFX file. Null (the default) lets nobody but Azure Monitor Agent send events."
   type = object({
-    client_id   = string
-    object_id   = string
+    client_id   = optional(string)
+    object_id   = optional(string)
     certificate = optional(string, "/etc/vector/siembiosis.pfx")
   })
   default = null
+
+  validation {
+    condition     = var.vector_identity == null || try((var.vector_identity.client_id == null) == (var.vector_identity.object_id == null), false)
+    error_message = "Give vector_identity both client_id and object_id, or neither: one alone names half an app registration."
+  }
 }

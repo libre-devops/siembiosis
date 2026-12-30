@@ -68,7 +68,7 @@ variable "owner" {
 }
 
 variable "private_endpoint" {
-  description = "Give Splunk a private endpoint to the event hub: the subnet to put it in, and the virtual network that resolves its name. For the server 02-splunk builds, use that stack's private_endpoint_network output. Set private_dns_zone_id when your network team already keeps a privatelink.servicebus.windows.net zone, and the stack makes none. Null (the default) makes no private endpoint."
+  description = "Give Splunk a private endpoint to the event hub: the subnet to put it in, and the virtual network that resolves its name. For the server 02-splunk builds, set test_server_enabled instead. Set private_dns_zone_id when your network team already keeps a privatelink.servicebus.windows.net zone, and the stack makes none. Null (the default) makes no private endpoint."
   type = object({
     subnet_id           = string
     virtual_network_id  = optional(string)
@@ -113,5 +113,17 @@ variable "splunk_certificate" {
   validation {
     condition     = var.splunk_certificate == null || (can(regex("-----BEGIN CERTIFICATE-----", var.splunk_certificate)) && !can(regex("PRIVATE KEY", var.splunk_certificate)))
     error_message = "splunk_certificate is the public certificate alone, in PEM. The private key stays with Splunk."
+  }
+}
+
+variable "test_server_enabled" {
+  description = "Set to true when 02-splunk is applied in this environment. Its server then gets a private endpoint to the event hubs, in the subnet that stack keeps for them, which is found by name. Leave private_endpoint unset."
+  type        = bool
+  default     = false
+  nullable    = false
+
+  validation {
+    condition     = !(var.test_server_enabled && var.private_endpoint != null)
+    error_message = "Set test_server_enabled or private_endpoint, not both: the stack makes one private endpoint."
   }
 }

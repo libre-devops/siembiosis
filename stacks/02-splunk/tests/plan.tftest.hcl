@@ -50,6 +50,21 @@ run "nothing_can_reach_the_server" {
   }
 }
 
+# 03-to-splunk and 04-to-sentinel find this server by these names. Change one here and it changes there.
+run "the_later_stacks_find_the_server_by_name" {
+  command = plan
+
+  assert {
+    condition     = local.resource_group_name == "rg-sym-uks-default-002" && local.vnet_name == "vnet-sym-uks-default-002" && local.endpoints_subnet_name == "snet-pep-vnet-sym-uks-default-002"
+    error_message = "03-to-splunk looks for the subnet for private endpoints under these names."
+  }
+
+  assert {
+    condition     = local.public_ip_name == "pip-sym-uks-default-002"
+    error_message = "04-to-sentinel looks for the address the server calls from under this name."
+  }
+}
+
 run "the_vault_and_the_files_are_closed_by_default" {
   command = plan
 
@@ -148,36 +163,32 @@ run "a_subscription_with_the_plan_keeps_it" {
   }
 }
 
-run "the_agent_waits_for_its_rule" {
+run "the_agent_waits_to_be_asked" {
   command = plan
 
   assert {
     condition     = module.vm.data_collection_rule_id == null
-    error_message = "Azure Monitor Agent is not installed until it has a rule to fetch."
+    error_message = "Azure Monitor Agent is not installed until it is asked for, so the stack stands without 04-to-sentinel."
   }
 }
 
-run "the_agent_fetches_the_one_rule_it_is_given" {
+# The rule is 04-to-sentinel's. Its id is made from that stack's names, so nobody copies it across.
+run "the_agent_fetches_the_rule_04_to_sentinel_makes" {
   command = plan
 
   variables {
-    events_rule_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-004/providers/Microsoft.Insights/dataCollectionRules/dcr-sym-uks-default-004"
+    azure_monitor_agent_enabled = true
   }
 
   assert {
-    condition     = module.vm.data_collection_rule_id == var.events_rule_id && module.vm.data_collection_rule_principal_id == null
-    error_message = "The agent goes on the VM with this rule, and no second rule is made."
-  }
-}
-
-run "something_that_is_not_a_rule_is_refused" {
-  command = plan
-
-  variables {
-    events_rule_id = "dcr-0123456789abcdef0123456789abcdef"
+    condition     = module.vm.data_collection_rule_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-default-004/providers/Microsoft.Insights/dataCollectionRules/dcr-sym-uks-default-004"
+    error_message = "The agent goes on the VM with the rule 04-to-sentinel names dcr-<short>-<loc>-<env>-004."
   }
 
-  expect_failures = [var.events_rule_id]
+  assert {
+    condition     = module.vm.data_collection_rule_principal_id == null
+    error_message = "No second rule is made."
+  }
 }
 
 run "the_vm_is_built_with_its_scripts_and_no_secret" {
