@@ -463,6 +463,11 @@ by hand.
   and Splunk's lookup three minutes after that. With the incident then changed in Sentinel and a close
   asked for in Splunk before Splunk had heard, the Logic App cancelled the close, Splunk marked its
   change overtaken six and a half minutes later, and Sentinel still said what it had been given.
+- **A change that failed raised an incident, and a new address reached Splunk.** A change with an id
+  that was not one failed at the Logic App, and `Splunk incident change not made` raised an incident
+  seven minutes later. `ldo-siem webhook rotate --for incidents` gave the test server's Splunk the new
+  address, and the next change asked for there was made in Sentinel through it. An apply of
+  04-to-sentinel that changed nothing left the search switched on.
 
 ## Still to prove
 
