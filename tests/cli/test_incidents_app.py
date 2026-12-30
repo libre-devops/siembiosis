@@ -94,7 +94,7 @@ class Changes(unittest.TestCase):
     def test_what_is_due_is_worked_out_and_written_back_under_the_same_keys(self):
         due = self.macros["siembiosis_incident_changes_due"]["definition"]
         self.assertEqual(due.rsplit("| table ", 1)[1].split(), self.fields)
-        self.assertIn('case(asked_at < newest, "replaced", says=wants, "done", says!=saw, "overtaken", now() - sent_at < 1200, state, tries >= 3, "gave up", true(), "sending")', due)
+        self.assertIn('case(says=wants, "done", asked_at < newest, "replaced", says!=saw, "overtaken", now() - sent_at < 1200, state, tries >= 3, "gave up", true(), "sending")', due)
         self.assertRegex(self.sends["search"], r"^\| `siembiosis_incident_changes_due` \| outputlookup append=true key_field=_key siembiosis_incident_changes \| where state=\"sent\" AND sent=strftime\(now\(\), ")
 
     def test_both_ways_is_not_the_default(self):

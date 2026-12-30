@@ -27,6 +27,10 @@ the add-ons bring it from Microsoft Graph and from Sentinel's hub. For a Splunk 
 `prove sync` shows that Splunk follows Microsoft Sentinel. It raises an incident in Sentinel, waits for
 it in Splunk's lookup siembiosis_incidents, then closes it in Sentinel with a reason, another severity
 and an owner, and waits for the lookup to say the same. The incident it leaves is closed.
+
+With sync_back it goes on to the way back, which takes about twenty minutes more. It asks Splunk to
+reopen the incident and waits for Sentinel to say so. Then it changes the incident in Sentinel and, before
+Splunk has heard, asks Splunk for another change, and waits for Splunk to drop its own: Sentinel leads.
 """
 
 import argparse
@@ -69,6 +73,7 @@ FROM_GRAPH, FROM_HUB = "ms365:defender:incident", "mscs:azure:eventhub"
 
 # The lookup the app siembiosis_incidents keeps, and where Microsoft Sentinel is asked for an incident.
 LOOKUP = "siembiosis_incidents"
+CHANGES = "siembiosis_incident_changes"
 AZURE, INCIDENTS = "https://management.azure.com", "2024-09-01"
 
 # Asks Splunk one search, on the server, until the answer is enough or the time is up. Splunk's
@@ -252,6 +257,19 @@ def state_script(marked, wanted, owned, seconds):
     return ASK.format(search=shlex.quote(search), seconds=seconds, enough=f"printf '%s\\n' \"$found\" | grep -q -- {shlex.quote(line)}")
 
 
+def ask_script(marked, wanted):
+    """The script that asks, in Splunk, for a change to the incident: the fields given, written over the lookup's row."""
+    change = ", ".join(f'{field}="{value}"' for field, value in wanted.items())
+    search = f'search=| inputlookup {LOOKUP} where title="*{marked}*" | eval {change} | `siembiosis_incidents_change` | table asked_for'
+    return ASK.format(search=shlex.quote(search), seconds=0, enough="true")
+
+
+def change_script(marked, seconds):
+    """The script that asks Splunk how far its last change to the incident has got, until it has ended or the time is up."""
+    search = f'search=| inputlookup {CHANGES} where title="*{marked}*" | sort 0 - asked | head 1 | table state'
+    return ASK.format(search=shlex.quote(search), seconds=seconds, enough="case \"$found\" in waiting|sent|'') false;; esac")
+
+
 def prove_all(chosen, names, logs):
     """Send an event and an alert from the test server, and find the incident the alert becomes back in Splunk."""
     if chosen.sender != "test-server":
@@ -361,7 +379,71 @@ def prove_sync(chosen, names, logs):
             print("Splunk holds an owner for it who is not you, as Microsoft Sentinel names you.", file=sys.stderr)
             return 1
         print("Its owner in Splunk is you.")
-    print("Splunk follows Microsoft Sentinel: status, closing reason, severity and owner. The incident is closed, and nothing is left to tidy up.")
+    if not terraform.sends_back(chosen.workspace):
+        print("Splunk follows Microsoft Sentinel: status, closing reason, severity and owner. The incident is closed, and nothing is left to tidy up.")
+        return 0
+    print("Splunk follows Microsoft Sentinel: status, closing reason, severity and owner. sync_back is on, so now the way back.")
+    return prove_back(chosen, names, address, marked, bool(owner))
+
+
+def says(address):
+    """The incident as Microsoft Sentinel has it now, and the two things of it the way back changes."""
+    incident = estate.az("rest", "--method", "get", "--url", address)
+    return incident, (incident["properties"]["status"], incident["properties"]["severity"])
+
+
+def change(address, **wanted):
+    """Change the incident in Microsoft Sentinel, as somebody working there would."""
+    incident, _ = says(address)
+    estate.az("rest", "--method", "put", "--url", address, "--body", json.dumps({"etag": incident.get("etag"), "properties": {**incident["properties"], **wanted}}))
+
+
+def ask(names, marked, **wanted):
+    """Ask for a change in Splunk. Whether Splunk kept it to send."""
+    answered, complained = estate.on_server(names, ask_script(marked, wanted))
+    if answered.startswith("The change."):
+        return True
+    print(f"Splunk did not keep the change: {answered or 'the macro siembiosis_incidents_change answered nothing'}. {complained}".rstrip(), file=sys.stderr)
+    return False
+
+
+def prove_back(chosen, names, address, marked, owned):
+    """Ask for a change in Splunk and find it in Microsoft Sentinel, then show that Sentinel's own change stands."""
+    if not ask(names, marked, status="Active", severity="Medium"):
+        return 1
+    print(f"Asked Splunk to reopen it as Medium. Waiting up to {chosen.wait} minutes for Microsoft Sentinel to say so.")
+    started = time.monotonic()
+    while says(address)[1] != ("Active", "Medium"):
+        if time.monotonic() + EVERY > started + chosen.wait * 60:
+            print(
+                "Microsoft Sentinel does not say so. The search SIEMbiosis: send changes to Microsoft Sentinel is what sends a change, and\n"
+                f"the run history of {names.incidents_logic_app} says what became of one that arrived.",
+                file=sys.stderr,
+            )
+            return 1
+        time.sleep(EVERY)
+    print(f"Microsoft Sentinel says Active and Medium after {waited(time.monotonic() - started)}. Waiting for Splunk's lookup to hear it back.")
+    if in_step(names, marked, ("Active", "", "Medium"), owned, chosen.wait) is None:
+        return 1
+
+    # Two changes at once. Sentinel's is made first, and Splunk's is asked for before Splunk has heard of it.
+    change(address, severity="High")
+    if not ask(names, marked, status="Closed", classification="FalsePositive", classification_reason="InaccurateData"):
+        return 1
+    print(f"Made it High in Microsoft Sentinel, and asked Splunk, which has not heard yet, to close it. Waiting up to {chosen.wait} minutes for Splunk to drop its change.")
+    started = time.monotonic()
+    ended, complained = estate.on_server(names, change_script(marked, chosen.wait * 60))
+    _, sentinel = says(address)
+    if (ended, sentinel) != ("overtaken", ("Active", "High")):
+        print(
+            f"Splunk's change ended as {ended or 'nothing'}, and Microsoft Sentinel says {' and '.join(sentinel)}. What was wanted is overtaken, with Sentinel\n"
+            f"still at Active and High. A change that ended as done was asked for after Splunk had heard: run it again. {complained}".rstrip(),
+            file=sys.stderr,
+        )
+        return 1
+    print(f"Splunk dropped its change as overtaken after {waited(time.monotonic() - started)}, and Microsoft Sentinel still says Active and High.")
+    change(address, status="Closed", classification="BenignPositive", classificationReason="SuspiciousButExpected", classificationComment="Closed by `ldo-siem prove sync`.")
+    print("Both ways: a change made in Splunk is made in Microsoft Sentinel, and Sentinel's own change stands where the two meet. The incident is closed, and nothing is left to tidy up.")
     return 0
 
 
