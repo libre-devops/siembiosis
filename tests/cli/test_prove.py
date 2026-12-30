@@ -155,6 +155,13 @@ class Alerts(Proving):
         self.assertFalse(any("listCallbackUrl" in " ".join(command) for command in azure.asked))
         self.assertEqual((self.webhook.posted, self.ended), ([], 0))
 
+    def test_an_incident_has_the_whole_wait_to_itself_once_the_alert_is_written(self):
+        # A new workspace: ten minutes for its first row, and the incident eight minutes after that.
+        azure = support.Azure(*workspace(self.clock, alert_after=600, incident_after=1080))
+        printed = self.ldo_siem("prove", "alerts", azure=azure)
+        self.assertIn("Microsoft Sentinel raised an incident for it after 18 minutes", printed)
+        self.assertEqual(self.ended, 0)
+
     def test_an_alert_that_never_arrives_ends_with_1_when_the_time_is_up(self):
         azure = support.Azure(*workspace(self.clock))
         printed = self.ldo_siem("prove", "alerts", "--wait", "2", azure=azure)
