@@ -59,6 +59,8 @@ def operate(workspace, operation, stack="all"):
     """One Terraform operation over a stack or all of them. What it returns is how the run ended."""
     if operation == "apply" and terraform.named(stack) == "all" and terraform.with_server(workspace):
         return apply_with_the_server(workspace)
+    if operation == "destroy" and terraform.named(stack) in ("all", TO_SENTINEL):
+        say(server.let_go(workspace))
     return terraform.operate(workspace, operation, stack)
 
 
