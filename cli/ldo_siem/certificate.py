@@ -23,7 +23,7 @@ import pathlib
 import re
 import sys
 
-from ldo_siem import estate, stacks
+from ldo_siem import estate, terraform
 
 # The two places 03-to-splunk has for a certificate. Neither comes first.
 PLACES = ("splunk_certificate", "splunk_second_certificate")
@@ -209,12 +209,12 @@ def applied(chosen, names):
     if chosen.no_apply:
         print("Nothing is applied. Microsoft has the change once to-splunk is applied, and observability where it is in use.")
         return 0
-    ended = stacks.operate(chosen.workspace, "apply", "to-splunk")
+    ended = terraform.operate(chosen.workspace, "apply", "to-splunk")
     if ended:
         print("to-splunk did not apply, so Microsoft does not have the change. It is kept: `ldo-siem apply to-splunk` tries again.", file=sys.stderr)
         return ended
     if watched(names):
-        ended = stacks.operate(chosen.workspace, "apply", "observability")
+        ended = terraform.operate(chosen.workspace, "apply", "observability")
         if ended:
             print("observability did not apply, so its alert still watches the old certificates: `ldo-siem apply observability` tries again.", file=sys.stderr)
             return ended

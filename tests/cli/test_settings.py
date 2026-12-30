@@ -7,7 +7,7 @@ Run: python3 -m unittest discover -s tests/cli
 import unittest
 
 import support
-from ldo_siem import estate, settings, stacks
+from ldo_siem import estate, settings, terraform
 
 
 class Kept(support.Estate):
@@ -113,7 +113,7 @@ class Handed(support.Estate):
     def test_the_stacks_are_listed_in_order(self):
         listed = self.ldo_siem("stacks").splitlines()
         self.assertEqual(listed[0], "01-platform  (ldo-siem apply platform)")
-        self.assertEqual([line.split()[0] for line in listed], stacks.built())
+        self.assertEqual([line.split()[0] for line in listed], terraform.built())
 
     def test_a_command_of_your_own_runs_with_them(self):
         self.ldo_siem("set", "short", "acme")
