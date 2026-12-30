@@ -148,6 +148,19 @@ class Status(support.Estate):
         for route in ("Raw Defender events to Splunk", "Sentinel tables to Splunk"):
             self.assertEqual(found[route], ("off", "There is no namespace evhns-sym-uks-dev-bclj-003: 03-to-splunk is not applied"))
 
+    def test_a_direction_switches_off_the_routes_it_leaves_out_and_asks_nothing_about_them(self):
+        self.ldo_siem("set", "direction", "push")
+        azure = support.Azure((("rest",), support.Refuse("not asked")), (("monitor",), support.Refuse("not asked")))
+        lines = {line.split("  ")[0].strip(): line for line in self.ldo_siem("status", azure=azure).splitlines()}
+        for route in ("Incidents to Splunk", "Raw Defender events to Splunk", "Sentinel tables to Splunk", "Splunk's certificates"):
+            self.assertRegex(lines[route], r"off +direction is push, which leaves this route out")
+        self.assertFalse([command for command in azure.asked if "eventhubs" in command or "ad" in command[:2]])
+        self.ldo_siem("set", "direction", "pull")
+        azure = support.Azure(*((words, support.Refuse("not asked")) for words in (("rest",), ("monitor",), ("eventhubs",), ("ad ",))))
+        lines = {line.split("  ")[0].strip(): line for line in self.ldo_siem("status", azure=azure).splitlines()}
+        for route in ("Splunk alerts to Sentinel", "Splunk events to Sentinel"):
+            self.assertRegex(lines[route], r"off +direction is pull, which leaves this route out")
+
     def test_without_sign_in_logs_the_incidents_route_is_unknown(self):
         state, said = self.gather(healthy(AADServicePrincipalSignInLogs=[]))["Incidents to Splunk"]
         self.assertEqual(state, "unknown")
