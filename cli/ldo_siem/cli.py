@@ -4,6 +4,7 @@
     ldo-siem prove alerts                    send a marked alert through, and wait for it
     ldo-siem set sentinel_tables '["AuditLogs"]'
     ldo-siem apply to-splunk
+    ldo-siem server upload
     ldo-siem certificate rotate splunk.crt.pem
     ldo-siem webhook rotate
 
@@ -16,10 +17,10 @@ import argparse
 import os
 import sys
 
-from ldo_siem import certificate, hub, prove, settings, stacks, status, stream, webhook
+from ldo_siem import certificate, hub, prove, server, settings, stacks, status, stream, webhook
 
 # The order `ldo-siem --help` lists them in: what is run most comes first.
-COMMANDS = (status, prove, settings, stacks, certificate, webhook, stream, hub)
+COMMANDS = (status, prove, settings, stacks, server, certificate, webhook, stream, hub)
 
 
 def parser():

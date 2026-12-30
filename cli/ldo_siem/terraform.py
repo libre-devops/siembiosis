@@ -16,6 +16,9 @@ LEFT_OUT = {
     "push": ("03-to-splunk", "06-splunk-addons"),
 }
 
+# The test server and what is set up on it. An apply of all takes them only where the server is wanted.
+SERVER_STACKS = ("02-splunk", "06-splunk-addons")
+
 
 def built():
     """The stacks that hold Terraform, in the order an apply takes them."""
@@ -40,29 +43,46 @@ def direction(workspace):
     return chosen
 
 
+def with_server(workspace):
+    """Whether this environment has the test server 02-splunk builds."""
+    return estate.setting(workspace, "test_server_enabled") == "true"
+
+
+def left_out(workspace):
+    """Each stack an apply of all leaves out here, and why."""
+    way = direction(workspace)
+    why = {folder: f"direction is {way}" for folder in LEFT_OUT[way]}
+    if not with_server(workspace):
+        for folder in SERVER_STACKS:
+            why.setdefault(folder, "test_server_enabled is not true")
+    return why
+
+
 def taken(workspace):
-    """The stacks an environment's direction takes, in the order an apply takes them."""
-    left_out = LEFT_OUT[direction(workspace)]
-    return [folder for folder in built() if folder not in left_out]
+    """The stacks an apply of all takes here, in the order it takes them."""
+    why = left_out(workspace)
+    return [folder for folder in built() if folder not in why]
 
 
-def run(workspace, operation, folders):
+def run(workspace, operation, folders, held=None):
     """One Terraform operation over all, a stack's folder, or several with commas between them."""
     return settings.run_with(
         workspace,
         ["pwsh", "-NoProfile", "-File", str(RUNNER), "-Operation", operation, "-Stack", folders, "-Workspace", workspace],
+        held,
     )
 
 
 def operate(workspace, operation, stack="all"):
-    """One Terraform operation over a stack, or all that the direction takes. It returns how the run ended."""
+    """One Terraform operation over a stack, or all that are taken here. It returns how the run ended."""
     chosen = named(stack)
     if operation == "destroy":
         return run(workspace, operation, chosen)
-    way, folders = direction(workspace), taken(workspace)
+    way = direction(workspace)
     if chosen != "all":
-        if chosen not in folders:
+        if chosen in LEFT_OUT[way]:
             short = chosen.partition("-")[2]
             raise SystemExit(f"direction is {way}, which leaves {chosen} out. `ldo-siem set direction both` takes it, and `ldo-siem destroy {short}` removes one built before.")
         return run(workspace, operation, chosen)
+    folders = taken(workspace)
     return run(workspace, operation, "all" if folders == built() else ",".join(folders))

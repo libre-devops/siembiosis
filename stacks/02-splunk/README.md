@@ -43,6 +43,37 @@ You bring them:
 - `mdatp_onboard.json`, if you want the VM's own events in Defender. In the Defender portal, go to
   Settings, Endpoints, Onboarding, and choose Linux Server and a configuration management tool.
 
+### In one apply
+
+Put those files beside the stacks, at the top of the repository, where git ignores them. Then:
+
+```sh
+./ldo-siem set test_server_enabled true
+./ldo-siem set accept_splunk_terms true
+./ldo-siem apply all
+```
+
+`accept_splunk_terms` says that you accept
+[Splunk's General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html). Between the
+stacks, `apply all` does what would otherwise be done by hand:
+
+1. It keeps this machine's public address as `admin_ip_rules`, where none is kept, so that the Key Vault
+   and the storage account let it through.
+2. Once this stack is applied it uploads the files, with the app that writes events for Sentinel, and
+   restarts Splunk with them. `./ldo-siem server upload` does the same on its own. Only a file that
+   differs from what the account holds is sent, and nothing there is deleted.
+3. It asks the server for the certificate it made and keeps it, and
+   [03-to-splunk](../03-to-splunk/README.md) gives it to Microsoft.
+4. On a first run it applies this stack once more after [04-to-sentinel](../04-to-sentinel/README.md),
+   to put Azure Monitor Agent on the server: the agent fetches a rule which that stack makes. It keeps
+   `azure_monitor_agent_enabled`, so a later run takes one pass. Keep it `false` yourself and the agent
+   is left off.
+5. It ends with [06-splunk-addons](../06-splunk-addons/README.md), which sets up the add-ons.
+
+Defender's onboarding file is uploaded too. Switch Defender on afterwards, as step 3 below does.
+
+### A step at a time
+
 **1. Build the server.** `admin_ip_rules` lets your address through to the Key Vault and the storage
 account.
 

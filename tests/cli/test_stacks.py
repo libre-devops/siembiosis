@@ -5,18 +5,36 @@ Run: python3 -m unittest discover -s tests/cli
 """
 
 import unittest
+import unittest.mock
 
 import support
-from ldo_siem import certificate
+from ldo_siem import certificate, server
 
 OLD, NEW, NEWER = support.OLD, support.NEW, support.NEWER
 
 FOLDERS = ("01-platform", "02-splunk", "03-to-splunk", "04-to-sentinel", "05-observability", "06-splunk-addons")
+HERE = "203.0.113.7"
 
 
-def azure(server=NEW, applies=0):
-    """An Azure with a test server that holds a certificate."""
-    return support.Azure((("vm", "run-command", "invoke"), f"Enable succeeded: \n[stdout]\n{server}\n[stderr]\n"), applies=applies)
+def azure(server=NEW, applies=0, rule=True, blobs=()):
+    """An Azure with a test server that holds a certificate, its storage account, and the rule its agent fetches."""
+
+    def on_server(command):
+        script = command[command.index("--scripts") + 1]
+        return f"Enable succeeded: \n[stdout]\n{server if 'crt.pem' in script else 'restarting'}\n[stderr]\n"
+
+    return support.Azure(
+        (("vm", "run-command", "invoke"), on_server),
+        (("resource", "list"), ["/subscriptions/x/dcr"] if rule else support.Refuse("(ResourceGroupNotFound) Resource group could not be found.")),
+        (("storage", "blob", "list"), list(blobs)),
+        (("storage", "blob", "upload"), {}),
+        applies=applies,
+    )
+
+
+def ran(played):
+    """Each run, without what it was given."""
+    return [(operation, stack) for operation, stack, _ in played.applied]
 
 
 class Stacks(support.Estate):
@@ -26,12 +44,32 @@ class Stacks(support.Estate):
             (self.folder / "stacks" / folder).mkdir(parents=True)
             (self.folder / "stacks" / folder / "main.tf").write_text("")
         (self.folder / "stacks" / "07-not-built").mkdir()
+        for patch in (unittest.mock.patch.object(server, "address", lambda: HERE), unittest.mock.patch.object(server, "PAUSE_SECONDS", 0)):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_the_stacks_are_listed_in_the_order_an_apply_takes_them(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
         listed = self.ldo_siem("stacks").splitlines()
         self.assertEqual(listed[0], "01-platform  (ldo-siem apply platform)")
         self.assertEqual(listed[-1], "06-splunk-addons  (ldo-siem apply splunk-addons)")
         self.assertEqual(len(listed), len(FOLDERS))
+
+    def test_the_test_server_is_left_out_unless_it_is_asked_for(self):
+        listed = self.ldo_siem("stacks").splitlines()
+        self.assertEqual(listed[1], "02-splunk  (left out: test_server_enabled is not true)")
+        self.assertEqual(listed[5], "06-splunk-addons  (left out: test_server_enabled is not true)")
+        played = azure()
+        self.ldo_siem("apply", azure=played)
+        self.ldo_siem("plan", "all", azure=played)
+        took = "01-platform,03-to-splunk,04-to-sentinel,05-observability"
+        self.assertEqual(ran(played), [("apply", took), ("plan", took)])
+        self.assertEqual(played.asked, [])
+
+    def test_the_test_server_can_still_be_applied_by_name_before_it_is_switched_on(self):
+        played = azure()
+        self.ldo_siem("apply", "splunk", azure=played)
+        self.assertEqual(ran(played), [("apply", "02-splunk")])
 
     def test_a_stack_is_named_with_its_number_or_without(self):
         played = azure()
@@ -43,20 +81,61 @@ class Stacks(support.Estate):
         with self.assertRaisesRegex(SystemExit, "There is no stack splunk-web"):
             self.ldo_siem("apply", "splunk-web")
 
-    def test_every_stack_is_applied_in_one_run_where_there_is_no_test_server(self):
-        played = azure()
+    def test_a_server_that_is_there_already_takes_one_pass(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        played = azure(server=NEW)
+        printed = self.ldo_siem("apply", "all", azure=played)
+        self.assertEqual(ran(played), [("apply", "01-platform,02-splunk"), ("apply", "03-to-splunk,04-to-sentinel,05-observability,06-splunk-addons")])
+        # This machine's address and the agent are kept before the server is applied, since its rule is there.
+        self.assertEqual(played.applied[0][2]["admin_ip_rules"], f'["{HERE}"]')
+        self.assertEqual(played.applied[0][2]["azure_monitor_agent_enabled"], "true")
+        self.assertIn(f"Kept as admin_ip_rules: {HERE}", printed)
+        self.assertIn("Kept as azure_monitor_agent_enabled: true", printed)
+
+    def test_a_server_built_from_nothing_is_applied_again_for_its_agent_once_the_rule_is_there(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        played = azure(server=NEW, rule=False)
         self.ldo_siem("apply", azure=played)
-        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("apply", "all")])
-        self.assertEqual(played.asked, [])
+        self.assertEqual(
+            ran(played),
+            [("apply", "01-platform,02-splunk"), ("apply", "03-to-splunk,04-to-sentinel,05-observability"), ("apply", "02-splunk"), ("apply", "06-splunk-addons")],
+        )
+        self.assertEqual([given.get("azure_monitor_agent_enabled") for _, _, given in played.applied], ["false", None, "true", "true"])
+        self.assertIs(self.kept()["azure_monitor_agent_enabled"], True)
+
+    def test_an_agent_someone_switched_off_stays_off(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "azure_monitor_agent_enabled", "false")
+        played = azure(rule=False)
+        self.ldo_siem("apply", azure=played)
+        self.assertEqual(len(played.applied), 2)
+        self.assertIs(self.kept()["azure_monitor_agent_enabled"], False)
+
+    def test_an_address_that_is_kept_already_is_left_as_it_is(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.ldo_siem("set", "admin_ip_rules", '["198.51.100.4"]')
+        printed = self.ldo_siem("apply", azure=azure())
+        self.assertEqual(self.kept()["admin_ip_rules"], ["198.51.100.4"])
+        self.assertNotIn("Kept as admin_ip_rules", printed)
+
+    def test_the_server_is_given_its_files_before_the_stacks_that_follow_it(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        (self.folder / "addon_100.spl").write_bytes(b"an add-on")
+        (self.folder / "Splunk.License").write_text("a licence")
+        (self.folder / "notes.txt").write_text("not for the server")
+        played = azure()
+        printed = self.ldo_siem("apply", azure=played)
+        uploaded = [played.argument(command, "--name") for command in played.asked if "upload" in command]
+        self.assertEqual(uploaded, ["Splunk.License", "addon_100.spl", "siembiosis_events.tgz"])
+        self.assertIn("in splunk: Splunk.License, addon_100.spl, siembiosis_events.tgz.", printed)
+        self.assertIn("Splunk is starting again with them.", printed)
+        # The upload comes after the server's apply and before the next.
+        self.assertLess(printed.index("Uploaded to"), printed.index("The test server's certificate"))
 
     def test_with_a_test_server_its_certificate_is_kept_before_the_stacks_that_use_it(self):
         self.ldo_siem("set", "test_server_enabled", "true")
         played = azure(server=NEW)
         printed = self.ldo_siem("apply", "all", azure=played)
-        self.assertEqual(
-            [(operation, stack) for operation, stack, _ in played.applied],
-            [("apply", "01-platform,02-splunk"), ("apply", "03-to-splunk,04-to-sentinel,05-observability,06-splunk-addons")],
-        )
         # The stacks after the server are given the certificate. The ones before it were not.
         self.assertNotIn("splunk_certificate", played.applied[0][2])
         self.assertEqual(played.applied[1][2]["splunk_certificate"], NEW)
@@ -94,42 +173,43 @@ class Stacks(support.Estate):
         self.ldo_siem("apply", azure=played)
         self.assertEqual(self.ended, 1)
         self.assertEqual([stack for _, stack, _ in played.applied], ["01-platform,02-splunk"])
-        self.assertEqual(played.asked, [])
+        # Nothing is uploaded to a server that is not there, and it is asked for no certificate.
+        self.assertFalse([command for command in played.asked if "storage" in command or "run-command" in command])
 
     def test_pull_leaves_out_what_goes_to_sentinel(self):
         self.ldo_siem("set", "direction", "pull")
         played = azure()
         self.ldo_siem("apply", azure=played)
         self.ldo_siem("plan", "all", azure=played)
-        took = "01-platform,02-splunk,03-to-splunk,05-observability,06-splunk-addons"
-        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("apply", took), ("plan", took)])
+        took = "01-platform,03-to-splunk,05-observability"
+        self.assertEqual(ran(played), [("apply", took), ("plan", took)])
         self.assertEqual(played.applied[0][2]["direction"], "pull")
 
     def test_push_leaves_out_what_goes_to_splunk_and_its_add_ons(self):
         self.ldo_siem("set", "direction", "push")
         played = azure()
         self.ldo_siem("apply", azure=played)
-        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("apply", "01-platform,02-splunk,04-to-sentinel,05-observability")])
+        self.assertEqual(ran(played), [("apply", "01-platform,04-to-sentinel,05-observability")])
 
     def test_push_asks_the_test_server_for_no_certificate(self):
         self.ldo_siem("set", "test_server_enabled", "true")
         self.ldo_siem("set", "direction", "push")
         played = azure(server=NEW)
         self.ldo_siem("apply", "all", azure=played)
-        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("apply", "01-platform,02-splunk,04-to-sentinel,05-observability")])
-        self.assertEqual(played.asked, [])
+        self.assertEqual(ran(played), [("apply", "01-platform,02-splunk"), ("apply", "04-to-sentinel,05-observability")])
+        self.assertFalse([command for command in played.asked if "crt.pem" in " ".join(command)])
         self.assertNotIn("splunk_certificate", self.kept())
 
     def test_pull_with_a_test_server_keeps_its_certificate_for_the_stacks_it_takes(self):
         self.ldo_siem("set", "test_server_enabled", "true")
         self.ldo_siem("set", "direction", "pull")
         played = azure(server=NEW)
-        self.ldo_siem("apply", "all", azure=played)
-        self.assertEqual(
-            [(operation, stack) for operation, stack, _ in played.applied],
-            [("apply", "01-platform,02-splunk"), ("apply", "03-to-splunk,05-observability,06-splunk-addons")],
-        )
+        printed = self.ldo_siem("apply", "all", azure=played)
+        self.assertEqual(ran(played), [("apply", "01-platform,02-splunk"), ("apply", "03-to-splunk,05-observability,06-splunk-addons")])
         self.assertEqual(played.applied[1][2]["splunk_certificate"], NEW)
+        # Nothing goes to Sentinel, so there is no agent to wait for and no app for events to upload.
+        self.assertNotIn("azure_monitor_agent_enabled", self.kept())
+        self.assertIn("Nothing to upload", printed)
 
     def test_a_stack_the_direction_leaves_out_is_not_applied_by_name(self):
         self.ldo_siem("set", "direction", "pull")
@@ -148,6 +228,7 @@ class Stacks(support.Estate):
         self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("destroy", "03-to-splunk"), ("destroy", "all")])
 
     def test_the_list_says_which_stacks_the_direction_leaves_out(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
         self.ldo_siem("set", "direction", "push")
         listed = self.ldo_siem("stacks").splitlines()
         self.assertEqual(listed[2], "03-to-splunk  (left out: direction is push)")
@@ -165,7 +246,7 @@ class Stacks(support.Estate):
         self.ldo_siem("apply", "splunk", azure=played)
         self.ldo_siem("plan", azure=played)
         self.ldo_siem("destroy", "all", azure=played)
-        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("apply", "02-splunk"), ("plan", "all"), ("destroy", "all")])
+        self.assertEqual(ran(played), [("apply", "02-splunk"), ("plan", "all"), ("destroy", "all")])
         self.assertEqual(played.asked, [])
 
 

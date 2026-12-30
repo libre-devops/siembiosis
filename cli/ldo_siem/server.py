@@ -1,0 +1,217 @@
+"""Give the test server what it needs from this machine: a way through to its storage, and Splunk's files.
+
+    ldo-siem server upload                  what is beside the stacks
+    ldo-siem server upload <file> ...       these files and no others
+
+Splunk's add-ons and licence are never in the repository, and neither is Defender's onboarding file. Put
+them beside the stacks, where git ignores them, and upload takes them to the server's storage account:
+
+    *.spl, *.tgz, *.tar.gz     Splunk's add-ons and apps
+    *.lic, *.license           one Splunk licence
+    mdatp_onboard.json         Microsoft Defender's onboarding file
+
+It also packs the app that writes Splunk's events for Microsoft Sentinel, from 04-to-sentinel, unless the
+direction is pull. Only a file that differs from what the account holds is sent, and nothing is ever
+deleted there. When Splunk's files changed and Splunk is running, it is restarted with them.
+
+`ldo-siem apply all` does this itself once 02-splunk is applied, so a server built from nothing starts
+with everything. The account lets through the addresses in admin_ip_rules and no others.
+"""
+
+import base64
+import gzip
+import hashlib
+import io
+import ipaddress
+import pathlib
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+from ldo_siem import estate, terraform
+
+# Who to ask for this machine's public address. LibreDevOpsHelpers asks the same, for the state account.
+ADDRESS = "https://checkip.amazonaws.com"
+
+SPLUNK_FILES = (".spl", ".tgz", ".tar.gz", ".lic", ".license")
+DEFENDER_FILE = "mdatp_onboard.json"
+EVENTS_APP = ("04-to-sentinel", "splunk-server", "siembiosis_events")
+
+AGENT = "azure_monitor_agent_enabled"
+
+# A new role or a new address on the account takes a minute or two to apply, and until then it says no.
+PATIENCE_SECONDS = 180
+PAUSE_SECONDS = 15
+
+# Splunk reads its files when it starts, and starts only where its terms were accepted.
+TAKE_UP = """
+if [ -e /etc/siembiosis/splunk-terms-accepted ]; then
+  systemctl restart --no-block splunk.service && echo restarting
+else
+  echo stopped
+fi
+"""
+
+
+def address():
+    """This machine's public address, as the internet sees it."""
+    try:
+        with urllib.request.urlopen(ADDRESS, timeout=30) as answer:
+            return str(ipaddress.IPv4Address(answer.read().decode().strip()))
+    except (urllib.error.URLError, TimeoutError, ValueError) as error:
+        raise SystemExit(
+            f"This machine's public address could not be found ({error}). Say what it is: `ldo-siem set admin_ip_rules '[\"<address>\"]'`."
+        ) from error
+
+
+def let_in(workspace):
+    """Keep this machine's address as the one the server's vault and storage let through, where none is kept."""
+    if estate.setting(workspace, "admin_ip_rules") is not None:
+        return None
+    here = address()
+    estate.write_settings(workspace, {**estate.read_settings(workspace), "admin_ip_rules": [here]})
+    return f"Kept as admin_ip_rules: {here}, this machine's address. The server's vault and storage account let it through, and nothing else."
+
+
+def rule_there(names):
+    """Whether 04-to-sentinel has made the rule Azure Monitor Agent fetches."""
+    try:
+        return bool(estate.az("resource", "list", "--resource-group", names.to_sentinel_group, "--name", names.events_rule, "--query", "[].id"))
+    except estate.Refused as refused:
+        if estate.absent(refused):
+            return False
+        raise
+
+
+def keep_agent(workspace):
+    """Keep Azure Monitor Agent switched on for the server, and say so when that is new."""
+    if estate.setting(workspace, AGENT) == "true":
+        return None
+    estate.write_settings(workspace, {**estate.read_settings(workspace), AGENT: True})
+    return f"Kept as {AGENT}: true. The rule the agent fetches is there, so 02-splunk puts the agent on the server."
+
+
+def beside(folder=None):
+    """The files beside the stacks that the server takes, by the container each goes to."""
+    found = {"splunk": [], "defender": []}
+    for file in sorted((folder or estate.REPOSITORY).iterdir()):
+        if file.is_file():
+            sort(file, found)
+    return found
+
+
+def sort(file, found):
+    """Put a file with the container it goes to, or refuse one the server has no use for."""
+    if file.name.lower().endswith(SPLUNK_FILES):
+        found["splunk"].append(file)
+    elif file.name == DEFENDER_FILE:
+        found["defender"].append(file)
+    else:
+        return False
+    return True
+
+
+def given(files):
+    """The files someone named, by the container each goes to."""
+    found = {"splunk": [], "defender": []}
+    for file in files:
+        if not file.is_file():
+            raise SystemExit(f"There is no file {file}.")
+        if not sort(file, found):
+            raise SystemExit(f"{file.name} is nothing the server takes: an add-on (.spl, .tgz), a licence (.lic, .license) or {DEFENDER_FILE}.")
+    return found
+
+
+def plain(member):
+    """A file in the pack as anyone would pack it, so that two machines make the same pack."""
+    member.uid = member.gid = member.mtime = 0
+    member.uname = member.gname = ""
+    member.mode = 0o755 if member.isdir() or member.mode & 0o100 else 0o644
+    return member
+
+
+def packed(folder):
+    """A Splunk app's folder as the .tgz Splunk installs. The same folder always makes the same bytes."""
+    whole = io.BytesIO()
+    with gzip.GzipFile(fileobj=whole, mode="wb", mtime=0) as zipped, tarfile.open(fileobj=zipped, mode="w", format=tarfile.PAX_FORMAT) as pack:
+        for path in [folder, *sorted(folder.rglob("*"))]:
+            if "__pycache__" not in path.parts:
+                pack.add(path, arcname=pathlib.PurePosixPath(folder.name, *path.relative_to(folder).parts).as_posix(), recursive=False, filter=plain)
+    return whole.getvalue()
+
+
+def fingerprint(file):
+    """A file's MD5 as a storage account writes it."""
+    return base64.b64encode(hashlib.md5(file.read_bytes(), usedforsecurity=False).digest()).decode()
+
+
+def storage(*arguments):
+    """Ask the storage account, again while a role or an address it was just given is still being applied."""
+    give_up = time.monotonic() + PATIENCE_SECONDS
+    while True:
+        try:
+            return estate.az("storage", "blob", *arguments, "--auth-mode", "login")
+        except estate.Refused as refused:
+            waiting = any(word in str(refused) for word in ("AuthorizationFailure", "AuthorizationPermissionMismatch", "blocked by network rules"))
+            if not waiting or time.monotonic() >= give_up:
+                raise SystemExit(
+                    f"The server's storage account refused this machine: {refused}\n"
+                    "It lets through the addresses in admin_ip_rules, once 02-splunk is applied with them, and whoever applied that stack."
+                ) from refused
+        time.sleep(PAUSE_SECONDS)
+
+
+def sent(account, container, files):
+    """Upload each file that differs from what the container holds, and name the ones that were sent."""
+    if not files:
+        return []
+    held = {blob["name"]: blob["md5"] for blob in storage("list", "--account-name", account, "--container-name", container, "--query", "[].{name:name, md5:properties.contentSettings.contentMd5}")}
+    changed = []
+    for file in files:
+        mark = fingerprint(file)
+        if held.get(file.name) != mark:
+            storage("upload", "--account-name", account, "--container-name", container, "--name", file.name, "--file", str(file), "--content-md5", mark, "--overwrite", "true")
+            changed.append(file.name)
+    return changed
+
+
+def supply(workspace, files=()):
+    """Take the server's files to its storage account, and have Splunk start again with what changed."""
+    names = estate.Names(workspace)
+    wanted = given(files) if files else beside()
+    with tempfile.TemporaryDirectory() as scratch:
+        app = estate.STACKS.joinpath(*EVENTS_APP)
+        if not files and terraform.direction(workspace) != "pull" and app.is_dir():
+            pack = pathlib.Path(scratch) / f"{app.name}.tgz"
+            pack.write_bytes(packed(app))
+            wanted["splunk"].append(pack)
+        if not any(wanted.values()):
+            return "Nothing to upload: no add-on, licence or onboarding file is beside the stacks. Splunk starts without them."
+        account = names.storage(estate.subscription())
+        changed = {container: sent(account, container, found) for container, found in wanted.items()}
+    said = []
+    for container, found in wanted.items():
+        same = [file.name for file in found if file.name not in changed[container]]
+        if changed[container]:
+            said.append(f"Uploaded to {account}, in {container}: {', '.join(changed[container])}.")
+        if same:
+            said.append(f"Already in {account}, in {container}: {', '.join(same)}.")
+    if changed["splunk"]:
+        answered, _ = estate.on_server(names, TAKE_UP)
+        said.append("Splunk is starting again with them." if "restarting" in answered else "Splunk is not started on the server: it takes them when it is.")
+    if changed["defender"]:
+        said.append("Defender takes its file when it is switched on: `ldo-siem set defender_enabled true`, and apply 02-splunk.")
+    return "\n".join(said)
+
+
+def register(commands, shared):
+    server = commands.add_parser(
+        "server", parents=[shared], help="give the test server Splunk's files", description=__doc__.partition("\n\n")[2],
+        formatter_class=__import__("argparse").RawDescriptionHelpFormatter,
+    )
+    actions = server.add_subparsers(dest="action", required=True, metavar="<action>")
+    upload = actions.add_parser("upload", parents=[shared], help="upload Splunk's add-ons and licence, and Defender's file, and restart Splunk with what changed")
+    upload.add_argument("file", nargs="*", type=pathlib.Path, help="the files to upload. Left out, the ones beside the stacks")
+    upload.set_defaults(run=lambda chosen: print(supply(chosen.workspace, chosen.file)))

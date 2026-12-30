@@ -107,6 +107,10 @@ class Names:
         self.observability_group = f"rg-{stem}-005"
         self._stem = stem
 
+    def storage(self, subscription_id):
+        """The test server's storage account, whose name holds the same four letters."""
+        return f"sa{self._stem.replace('-', '')}{unique(subscription_id)}002"
+
     def namespace(self, subscription_id):
         """The Event Hubs namespace, whose name holds four letters worked out from the subscription."""
         return f"evhns-{self._stem}-{unique(subscription_id)}-003"
