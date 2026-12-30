@@ -126,8 +126,8 @@ run "splunk_starts_once_its_terms_are_accepted" {
   }
 
   assert {
-    condition     = strcontains(local.start_script, "touch /etc/siembiosis/splunk-terms-accepted\nsystemctl enable splunk.service\nsystemctl start --no-block splunk.service")
-    error_message = "Accepting the terms writes the file the service waits for, then starts it."
+    condition     = strcontains(local.start_script, "touch /etc/siembiosis/splunk-terms-accepted\nsystemctl enable splunk.service\nif [ \"$kernel\" = ready ]; then systemctl start --no-block splunk.service; fi")
+    error_message = "Accepting the terms writes the file the service waits for, then starts it on the right kernel."
   }
 
   assert {
@@ -191,6 +191,22 @@ run "the_agent_fetches_the_rule_04_to_sentinel_makes" {
   }
 }
 
+# Splunk's key value store is MongoDB 8.0, which does not start on Linux 6.19 or later, and the image's
+# kernel is newer than that.
+run "the_server_restarts_once_onto_the_kernel_splunk_needs" {
+  command = plan
+
+  assert {
+    condition     = contains(yamldecode(local.cloud_init).runcmd, ["/usr/local/sbin/siembiosis-kernel"])
+    error_message = "The first boot puts the long-term kernel on the server."
+  }
+
+  assert {
+    condition     = strcontains(local.start_script, "kernel=$(/usr/local/sbin/siembiosis-kernel)") && endswith(local.start_script, "if [ \"$kernel\" != ready ]; then shutdown --reboot +1 'Restarting on the long-term kernel'; fi")
+    error_message = "A server on another kernel restarts as the last thing the start script does, whatever the switches say."
+  }
+}
+
 run "the_vm_is_built_with_its_scripts_and_no_secret" {
   command = plan
 
@@ -202,8 +218,9 @@ run "the_vm_is_built_with_its_scripts_and_no_secret" {
       "/usr/local/sbin/siembiosis",
       "/usr/local/sbin/siembiosis-certificate",
       "/usr/local/sbin/siembiosis-defender",
+      "/usr/local/sbin/siembiosis-kernel",
     ])
-    error_message = "Three scripts, Splunk's service, its events folder and the settings file."
+    error_message = "Four scripts, Splunk's service, its events folder and the settings file."
   }
 
   assert {

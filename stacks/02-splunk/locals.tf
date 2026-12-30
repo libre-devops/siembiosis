@@ -50,6 +50,7 @@ locals {
       { path = "/usr/local/sbin/siembiosis", permissions = "0755", content = file("${path.module}/vm/siembiosis.py") },
       { path = "/usr/local/sbin/siembiosis-certificate", permissions = "0755", content = file("${path.module}/vm/siembiosis-certificate.sh") },
       { path = "/usr/local/sbin/siembiosis-defender", permissions = "0755", content = file("${path.module}/vm/siembiosis-defender.sh") },
+      { path = "/usr/local/sbin/siembiosis-kernel", permissions = "0755", content = file("${path.module}/vm/siembiosis-kernel.sh") },
       { path = "/etc/systemd/system/splunk.service", permissions = "0644", content = templatefile("${path.module}/vm/splunk.service.tftpl", { image = var.splunk_image, events_folder = local.events_folder }) },
       # The user Splunk's container runs as owns the folder. Splunk never deletes what it writes there, so
       # systemd does after three days. It leaves the month folders alone, even empty ones.
@@ -70,20 +71,26 @@ locals {
       # Azure Monitor Agent logs two errors a second for each month it looks for and does not find.
       ["bash", "-c", "install -d -o 41812 -g 41812 -m 0700 ${local.events_folder}/year={2026..2035}{,/month={01..12}}"],
       ["/usr/local/sbin/siembiosis-certificate"],
+      # The kernel Splunk's key value store starts on. The server is still on the image's own until it
+      # restarts, which the start script sees to.
+      ["/usr/local/sbin/siembiosis-kernel"],
     ]
   })}"
 
-  # What the VM is told each time one of the two switches changes.
+  # What the VM is told each time one of the two switches changes. A server that is not yet on a
+  # long-term kernel restarts in a minute, once Azure has this script's answer, and Splunk starts with
+  # the server. That happens once, on the first apply.
   start_script = join("\n", concat(
-    ["set -eu", "cloud-init status --wait > /dev/null || true"],
+    ["set -eu", "cloud-init status --wait > /dev/null || true", "kernel=$(/usr/local/sbin/siembiosis-kernel)"],
     var.defender_enabled ? ["/usr/local/sbin/siembiosis-defender"] : [],
     var.accept_splunk_terms ? [
       "touch /etc/siembiosis/splunk-terms-accepted",
       "systemctl enable splunk.service",
-      "systemctl start --no-block splunk.service",
+      "if [ \"$kernel\" = ready ]; then systemctl start --no-block splunk.service; fi",
       ] : [
       "systemctl disable --now splunk.service",
       "rm -f /etc/siembiosis/splunk-terms-accepted",
     ],
+    ["if [ \"$kernel\" != ready ]; then shutdown --reboot +1 'Restarting on the long-term kernel'; fi"],
   ))
 }

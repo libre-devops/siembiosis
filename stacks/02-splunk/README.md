@@ -11,7 +11,7 @@ public address, and the security group lets nothing in. It goes out through a NA
 | --- | --- | --- |
 | Resource group `rg-<short>-<loc>-<env>-002` | `libre-devops/rg/azurerm` | Holds everything below. |
 | Network, security group, NAT gateway | `libre-devops/network`, `nsg`, `nat-gateway` and `public-ip` | One subnet for the VM, one for private endpoints. |
-| VM `vm-app-<short>-<loc>-<env>-002` | `libre-devops/linux-vm/azurerm` | Ubuntu 24.04. Splunk runs in [Splunk's own container](https://github.com/splunk/docker-splunk), pinned by digest. |
+| VM `vm-app-<short>-<loc>-<env>-002` | `libre-devops/linux-vm/azurerm` | Ubuntu 24.04 on its long-term kernel, 6.8. Splunk runs in [Splunk's own container](https://github.com/splunk/docker-splunk), pinned by digest. |
 | Storage account | `libre-devops/storage-account/azurerm` | Two containers for the files you upload. No shared keys. |
 | Key Vault | `libre-devops/keyvault/azurerm` | Splunk's administrator password, and an SSH key that Azure requires and nothing uses. |
 | Defender for Servers Plan 1, on this VM only | `libre-devops/defender-for-cloud-resources/azapi` | Only with `defender_enabled`. |
@@ -19,6 +19,14 @@ public address, and the security group lets nothing in. It goes out through a NA
 
 The VM reads the files and the password as its own managed identity, over private endpoints. Splunk can
 write events to `/var/siembiosis/events`, which is emptied of anything three days old.
+
+The VM restarts once, a minute after the first apply, to change kernel. Splunk keeps the add-ons'
+checkpoints in its key value store, which is MongoDB 8.0, and that MongoDB
+[does not start on Linux 6.19 or later](https://jira.mongodb.org/browse/SERVER-121912). A container runs on
+its host's kernel, and Ubuntu 24.04 on Azure now follows the newest, so the VM moves to the one Ubuntu
+keeps at 6.8, `linux-azure-lts-24.04`. A Splunk of your own on a newer kernel has the same trouble:
+Splunk starts, and every input of the Splunk Add-on for Microsoft Security stops with
+`KV Store initialization failed`.
 
 ## Use it
 
