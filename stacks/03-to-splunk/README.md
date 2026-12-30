@@ -256,8 +256,13 @@ well. Its alert reports a certificate from 30 days before its expiry until the c
 
 ### Removing Defender's stream
 
-To stop Defender's streaming, run `./ldo-siem stream remove`. Run it before you destroy the stack,
-because Defender retains the setting after its hub is deleted.
+To stop Defender's streaming, run `./ldo-siem stream remove`.
+
+Defender retains the setting after its hub is deleted. `./ldo-siem destroy to-splunk` and
+`./ldo-siem destroy all` therefore stop the stream to this environment's namespace before they destroy
+the stack, and report that they did. A stream to any other destination is left alone. Stopping a stream
+requires the Security Administrator role: without it the destroy continues, and reports that the stream
+could not be checked.
 
 ## Limitations
 
@@ -268,6 +273,7 @@ because Defender retains the setting after its hub is deleted.
 - **Hub retention bounds an outage.** A hub retains an event for `event_hub_retention_days`, 7 by
   default. Events that Splunk has not read by then are lost.
 - **Defender's streaming is outside Terraform.** It is a tenant setting, and Defender retains it after
-  the hub is deleted. Remove the stream before you destroy the stack.
+  the hub is deleted. `./ldo-siem destroy` stops the stream first, where it is run by a Security
+  Administrator.
 - **Incident synchronisation depends on the export.** The Splunk app reads rows of `SecurityIncident`,
   so that table must be among `sentinel_tables`.

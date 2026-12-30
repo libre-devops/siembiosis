@@ -11,6 +11,11 @@ Microsoft documents the portal page and not this address, so expect it to change
 With nothing else said, `set` streams to the hub evh-defender in the namespace 03-to-splunk made, which
 is found by name. Sign in first with az login, as a Security Administrator of the tenant who is also a
 Contributor on the Event Hubs namespace or the storage account. Resource ids are printed as names only.
+
+Defender keeps a stream after its hub is deleted. `ldo-siem destroy all` and `destroy to-splunk`
+therefore stop each stream to the namespace 03-to-splunk made before they destroy it, and say so. A
+stream to anywhere else is left alone. Where whoever runs the destroy is no Security Administrator, the
+destroy goes on and says that the stream could not be looked at.
 """
 
 import json
@@ -47,7 +52,7 @@ def call(method, address, body=None):
         command += ["--headers", "Content-Type=application/json", "--body", json.dumps(body)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     if done.returncode:
-        raise SystemExit(f"Defender refused the {method}: {done.stderr.strip()}")
+        raise estate.Refused(f"Defender refused the {method}: {done.stderr.strip()}")
     return json.loads(done.stdout) if done.stdout.strip() else None
 
 
@@ -100,6 +105,32 @@ def describe(one):
         target = f"workspace {workspace.get('workspaceResourceId', '').rpartition('/')[2]}"
     tables = sorted(log["category"].removeprefix(PREFIX) for log in one.get("logs") or [] if log.get("enabled"))
     return f"{one['id']}: {target}, {len(tables)} tables: {', '.join(tables)}"
+
+
+def let_go(workspace):
+    """Stop each stream to the namespace 03-to-splunk made here, and say so. Nothing where there is none.
+
+    Defender keeps the setting after the hub is deleted, and a tenant has room for few. This is asked
+    before the stack is destroyed, and a refusal does not stop the destroy: it takes a Security
+    Administrator, which whoever destroys the stacks need not be.
+    """
+    names, subscription = estate.Names(workspace), estate.subscription()
+    namespace = names.namespace(subscription)
+    place = f"/resourceGroups/{names.to_splunk_group}/providers/Microsoft.EventHub/namespaces/{namespace}".lower()
+    try:
+        found = call("get", ADDRESS)["value"]
+        ours = [one["id"] for one in found if ((one.get("eventHubProperties") or {}).get("eventHubResourceId") or "").lower().endswith(place)]
+        for name in ours:
+            call("delete", f"{ADDRESS}/{name}")
+    except estate.Refused as refused:
+        why = (str(refused).splitlines() or [""])[0][:160]
+        return (
+            f"Defender's streams could not be looked at, so one to {namespace} may be left behind: {why}\n"
+            "Defender keeps a stream after its hub is deleted. `ldo-siem stream show` lists them and `ldo-siem stream remove` stops one, as a Security Administrator."
+        )
+    if not ours:
+        return None
+    return f"Stopped Defender's stream to {namespace}, which Defender keeps after its hub is deleted: {', '.join(ours)}."
 
 
 def stream(chosen):
