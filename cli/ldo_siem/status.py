@@ -20,7 +20,7 @@ import datetime
 import json
 import re
 
-from ldo_siem import certificate, estate, webhook
+from ldo_siem import certificate, estate, terraform, webhook
 
 OK, LOOK, QUIET, OFF, UNKNOWN = "ok", "LOOK", "quiet", "off", "unknown"
 
@@ -233,12 +233,19 @@ CHECKS = (
 )
 
 
+# The checks a direction leaves nothing to find for: pull takes nothing to Sentinel, and push nothing to Splunk.
+LEFT_OUT = {"both": (), "pull": (alerts, events), "push": (incidents, hubs, certificates)}
+
+
 def gather(workspace, now=None):
     """Every line: what it is about, its state, and what was found."""
     found = Estate(workspace, now)
+    way = terraform.direction(workspace)
     lines = []
     for about, check in CHECKS:
         try:
+            if check in LEFT_OUT[way]:
+                raise estate.Missing(f"direction is {way}, which leaves this route out")
             answer = check(found)
         except estate.Refused as said:
             state = OFF if isinstance(said, estate.Missing) else UNKNOWN
