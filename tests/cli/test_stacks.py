@@ -8,7 +8,7 @@ import unittest
 import unittest.mock
 
 import support
-from ldo_siem import certificate, server, stacks
+from ldo_siem import certificate, estate, server, stacks
 
 OLD, NEW, NEWER = support.OLD, support.NEW, support.NEWER
 
@@ -124,6 +124,38 @@ class Stacks(support.Estate):
         self.ldo_siem("set", "direction", "pull")
         self.assertNotIn("prove all", self.ldo_siem("apply", azure=azure()))
         self.assertNotIn("prove all", self.ldo_siem("apply", azure=azure(applies=1)))
+
+    def test_a_pipeline_is_given_the_settings_and_the_stacks_as_github_takes_them(self):
+        self.ldo_siem("set", "direction", "pull")
+        self.ldo_siem("set", "sentinel_tables", '["AuditLogs"]')
+        self.ldo_siem("set", "splunk_certificate", NEW)
+        lines = self.ldo_siem("pipeline").splitlines()
+        self.assertEqual(lines[-1], 'SIEMBIOSIS_STACKS=["01-platform", "03-to-splunk", "05-observability"]')
+        # A certificate runs over several lines, between a fence nothing else on the page repeats.
+        opened = next(at for at, line in enumerate(lines) if line.startswith("TF_VAR_splunk_certificate<<"))
+        fence = lines[opened].partition("<<")[2]
+        closed = lines.index(fence, opened)
+        self.assertEqual("\n".join(lines[opened + 1 : closed]), NEW)
+        self.assertEqual(sum(line == fence for line in lines), 1)
+        self.assertIn('["AuditLogs"]', lines)
+        self.assertEqual(self.ldo_siem("pipeline", "to-splunk").splitlines()[-1], 'SIEMBIOSIS_STACKS=["03-to-splunk"]')
+        with self.assertRaisesRegex(SystemExit, "direction is pull, which leaves 04-to-sentinel out"):
+            self.ldo_siem("pipeline", "to-sentinel")
+
+    def test_a_pipeline_is_never_given_the_test_server(self):
+        self.ldo_siem("set", "test_server_enabled", "true")
+        self.assertEqual(
+            self.ldo_siem("pipeline").splitlines()[-1],
+            'SIEMBIOSIS_STACKS=["01-platform", "03-to-splunk", "04-to-sentinel", "05-observability"]',
+        )
+        for stack in ("splunk", "06-splunk-addons"):
+            with self.assertRaisesRegex(SystemExit, "is the test server's, which a pipeline does not set up"):
+                self.ldo_siem("pipeline", stack)
+
+    def test_a_pipeline_is_handed_nothing_under_a_name_that_is_not_a_settings(self):
+        estate.settings_file("dev").write_text('{"workspace_daily_quota_gb\\nINJECTED=1": 1}', encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "is not a setting's name"):
+            self.ldo_siem("pipeline")
 
     def test_an_agent_someone_switched_off_stays_off(self):
         self.ldo_siem("set", "test_server_enabled", "true")

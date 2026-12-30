@@ -1,0 +1,90 @@
+name: Deploy
+
+# Plans the stacks of an environment, and applies them when asked to: Actions, Deploy, Run workflow.
+# It runs when someone asks for it by hand and at no other time, so nothing is applied by a push or a
+# pull request.
+#
+# It takes the stacks the environment's direction keeps, and never the test server's two. That server
+# takes Splunk's own files, which are in no repository, so `ldo-siem apply all` sets it up from a
+# workstation. State is shared with a workstation: each stack's key is the one scripts/Invoke-Stack.ps1
+# uses.
+#
+# The settings are what <workspace>.tfvars.json holds on a workstation, kept as a repository variable
+# called SIEMBIOSIS_SETTINGS_<WORKSPACE>: for dev, SIEMBIOSIS_SETTINGS_DEV. Without it the stacks'
+# defaults are used. Keep no secret there, since a variable is not hidden. The run's log shows the
+# plan, with every name and address in it, and anyone who can read the repository can read the log.
+#
+# It signs in to Azure as the pipeline's identity, with OpenID Connect and no secret. It needs the
+# variables AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID for that identity, and the
+# secrets TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT and TFSTATE_BLOB_CONTAINER for the state.
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace:
+        description: The environment, which is the Terraform workspace.
+        type: string
+        default: dev
+      stack:
+        description: One stack by its folder's name, such as to-splunk, or all.
+        type: string
+        default: all
+      apply:
+        description: Apply the plan. Left off, the run plans and stops.
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One run at a time for an environment: two would plan against the same state.
+concurrency:
+  group: deploy-${{ inputs.workspace }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: ${{ inputs.apply && 'Plan and apply' || 'Plan' }} (${{ inputs.workspace }}, ${{ inputs.stack }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The settings become TF_VAR_ variables for the steps that follow, and the stacks to run are worked
+      # out as `ldo-siem apply` would. What was typed into the form reaches the shell through the
+      # environment, never through the script's own text.
+      - name: Take the environment's settings
+        env:
+          SETTINGS: ${{ vars[format('SIEMBIOSIS_SETTINGS_{0}', inputs.workspace)] }}
+          WORKSPACE: ${{ inputs.workspace }}
+          STACK: ${{ inputs.stack }}
+        run: |
+          if [ -n "$SETTINGS" ]; then printf '%s\n' "$SETTINGS" > "$WORKSPACE.tfvars.json"; fi
+          ./ldo-siem --workspace "$WORKSPACE" stacks
+          ./ldo-siem --workspace "$WORKSPACE" pipeline "$STACK" >> "$GITHUB_ENV"
+          echo "TERRAFORM_VERSION=$(tr -d '[:space:]' < .terraform-version)" >> "$GITHUB_ENV"
+
+      - name: Plan, and apply when asked to
+        uses: libre-devops/terraform-azure@ff5486222197655c028c9398ac763d4ae592d8ca # v1.1.0
+        with:
+          terraform-code-location: stacks
+          terraform-stack-to-run-json: ${{ env.SIEMBIOSIS_STACKS }}
+          terraform-workspace: ${{ inputs.workspace }}
+          terraform-version: ${{ env.TERRAFORM_VERSION }}
+          terraform-init-create-backend-state-file-prefix: siembiosis
+          tflint-config-file: ${{ github.workspace }}/.tflint.hcl
+          run-terraform-plan: true
+          run-terraform-apply: ${{ inputs.apply }}
+          run-tfpolicy: true
+          tfpolicy-policies-path: policies
+          tfpolicy-tests-path: tests/policies
+          arm-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          arm-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          arm-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          firewall-storage-account-name: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+          firewall-storage-resource-group: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+          terraform-init-extra-args-json: '["-reconfigure","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'

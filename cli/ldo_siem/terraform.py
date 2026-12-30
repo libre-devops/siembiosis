@@ -73,16 +73,21 @@ def run(workspace, operation, folders, held=None):
     )
 
 
+def chosen(workspace, stack="all"):
+    """The folders a stack's name, or all, comes to here. A stack the direction leaves out is refused."""
+    folder = named(stack)
+    if folder == "all":
+        return taken(workspace)
+    way = direction(workspace)
+    if folder in LEFT_OUT[way]:
+        short = folder.partition("-")[2]
+        raise SystemExit(f"direction is {way}, which leaves {folder} out. `ldo-siem set direction both` takes it, and `ldo-siem destroy {short}` removes one built before.")
+    return [folder]
+
+
 def operate(workspace, operation, stack="all"):
     """One Terraform operation over a stack, or all that are taken here. It returns how the run ended."""
-    chosen = named(stack)
     if operation == "destroy":
-        return run(workspace, operation, chosen)
-    way = direction(workspace)
-    if chosen != "all":
-        if chosen in LEFT_OUT[way]:
-            short = chosen.partition("-")[2]
-            raise SystemExit(f"direction is {way}, which leaves {chosen} out. `ldo-siem set direction both` takes it, and `ldo-siem destroy {short}` removes one built before.")
-        return run(workspace, operation, chosen)
-    folders = taken(workspace)
+        return run(workspace, operation, named(stack))
+    folders = chosen(workspace, stack)
     return run(workspace, operation, "all" if folders == built() else ",".join(folders))

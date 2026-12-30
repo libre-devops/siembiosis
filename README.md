@@ -159,6 +159,13 @@ not give it, so a setting that lived in one shell is undone by the next apply fr
 stop being sent, or Splunk loses its certificate. `./ldo-siem settings` lists what is kept, and
 `./ldo-siem unset` drops one. A pipeline can give `TF_VAR_<name>` in its environment instead, which wins.
 
+**From GitHub.** [Deploy](.github/workflows/deploy.yml) is the same apply as a button: Actions, Deploy,
+Run workflow. It plans the stacks the `direction` takes, checks them as a workstation would, and applies
+when you tick the box. It runs when someone starts it and at no other time. Keep the environment's
+settings for it as a repository variable, `SIEMBIOSIS_SETTINGS_DEV` for `dev`, holding what
+`dev.tfvars.json` holds. It shares Terraform's state with a workstation, and leaves the test server to
+one, since Splunk's files are in no repository. It has not been run yet.
+
 ## Look after it
 
 Once the stacks are applied, the same command does what comes up afterwards. Each stack's README says
@@ -171,6 +178,7 @@ when you need one, and `./ldo-siem <command> --help` what it takes.
 | `./ldo-siem prove all` | With the test server: sends an event and an alert, waits for the incident, and finds it back in Splunk, brought by both add-ons. It ends with 1 unless every route carried the mark |
 | `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
 | `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all that the `direction` takes in order, with the settings kept. With the test server in use, `apply all` also uploads Splunk's files, keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
+| `./ldo-siem pipeline` | Prints the settings and the stacks for a run in GitHub Actions, as the Deploy workflow takes them |
 | `./ldo-siem server upload` | Takes Splunk's add-ons and licence to the test server, and restarts Splunk when one changed |
 | `./ldo-siem certificate rotate`, `retire`, `list` | Changes the certificate Splunk signs in with, with no gap |
 | `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or makes a new one and puts the old one out of use |
