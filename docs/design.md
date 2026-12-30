@@ -346,6 +346,20 @@ by hand.
   Sentinel raised an incident. A minute after Splunk was started again its index held that incident and
   its alert from Microsoft Graph, and within two the row of `SecurityIncident` and the row of
   `SecurityAlert` from the hub. Each was there once, and nothing indexed since the stop was there twice.
+- **One command built an estate from nothing.** From a fresh clone, with the two add-ons beside the
+  stacks and three settings kept, `ldo-siem apply all` built a second environment in 47 minutes: 113
+  resources, and nothing done by hand between its first line and its last. On its way it kept the
+  machine's address for the server's vault and storage account, uploaded the add-ons and the app for
+  events once the server was built, restarted Splunk with them, kept the certificate the server had
+  made, applied the server once more for Azure Monitor Agent when its rule was there, and ran the role
+  through a Bastion in 14 seconds.
+- **One command proved four routes.** `ldo-siem prove all` wrote an event on the server and found it in
+  `SplunkEvents_CL` two minutes later, posted an alert and found its incident after four, and then asked
+  Splunk for that incident, which the add-ons had brought from Microsoft Graph and from Sentinel's hub.
+  It took nine minutes and ended with 0.
+- **An alert in [05-observability](../stacks/05-observability/README.md) fired with no help.** With
+  `events_quiet_hours` at 1, "A Splunk server has stopped sending events" fired 66 minutes after the
+  server's last event.
 
 ## Still to prove
 
@@ -353,7 +367,7 @@ by hand.
 - Azure Monitor Agent on a server outside Azure, through Azure Arc.
 - Either sender on Windows.
 - Alerts through Logic App Standard, on a private address.
-- Every alert in [05-observability](../stacks/05-observability/README.md) firing, emailing and
-  resolving. Azure holds the rules, and none has had cause to fire yet.
+- The other alerts in [05-observability](../stacks/05-observability/README.md) firing, and any of
+  them emailing. One has fired. The estate it fired in gives the action group no address.
 - `ldo-siem stream` against a real estate. Its tests play Azure.
 - An estate with `direction` set to `pull` or to `push`. The one that was built took both.
