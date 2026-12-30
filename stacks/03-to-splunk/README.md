@@ -120,13 +120,58 @@ tar -czf siembiosis_incidents.tgz -C stacks/03-to-splunk/splunk-server siembiosi
   in the last day, and writes what is newer than the lookup holds.
 - The search **SIEMbiosis: read every incident again** fills the lookup from everything in the index. Run
   it by hand once, after the app is installed.
+- The search **SIEMbiosis: send changes to Microsoft Sentinel** is for both ways, and does nothing until
+  it is switched on: see [Asking for a change](#asking-for-a-change).
 - The rows are read from the index `main`. If the input writes to another, say so in the app's
   `local/macros.conf`, in the macro `siembiosis_incidents_source`. On the test server `ldo-siem` writes
   that for you from `splunk_index`.
 
 Sentinel leads and Splunk follows: a change made to the lookup stays in Splunk, and the next change in
-Sentinel writes over it. [Sync](../../docs/design.md#sync) says what is not built.
-`./ldo-siem prove sync` shows it working on the test server.
+Sentinel writes over it. `./ldo-siem prove sync` shows it working on the test server.
+
+### Asking for a change
+
+With [`sync_back`](../04-to-sentinel/README.md#changes-to-incidents), which is not the default, a change
+asked for in Splunk is made in Sentinel. Take the incident's row from the lookup, write what you want
+over it, and pass it to the macro:
+
+```
+| inputlookup siembiosis_incidents where number=42
+| eval status="Closed", classification="BenignPositive", classification_reason="SuspiciousButExpected"
+| `siembiosis_incidents_change`
+```
+
+`status`, `classification`, `classification_reason`, `severity` and `owner` can be changed, and an owner is
+a sign-in name, or nothing for nobody. The macro answers with what was asked for, or with why nothing
+was: a closed incident needs a classification, and a status has to be one Sentinel has.
+
+The lookup of incidents does not change yet: it says what Sentinel says. The change is kept in a second
+lookup, and shows in the first once Sentinel has made it and sent it back, about ten minutes later:
+
+```
+| inputlookup siembiosis_incident_changes
+```
+
+| `state` | What it means |
+| --- | --- |
+| `waiting` | Kept, and not sent yet. The search **SIEMbiosis: send changes to Microsoft Sentinel** sends it within five minutes |
+| `sent` | Sent, and Sentinel has not sent the incident back with the change yet. It is sent again after twenty minutes, three times in all |
+| `done` | The lookup of incidents says what was asked for |
+| `overtaken` | Somebody changed the incident in Sentinel after Splunk last heard, and that change stands. Ask again if yours is still wanted |
+| `replaced` | A later change was asked of the same incident before this one was made |
+| `gave up` | Sent three times, and never shown. The Logic App's run history says why |
+
+Each row also holds what was asked for, what the lookup said of the incident at the time in the fields
+that begin `was_`, and who asked and when.
+
+Only an admin can ask until the Splunk team says otherwise: whoever can write the lookup of changes can
+change an incident in Sentinel. To let a role of analysts ask, give it write on
+`collections/siembiosis_incident_changes` in the app's `local.meta`. The search that sends has no
+address and no schedule until [04-to-sentinel](../04-to-sentinel/README.md#changes-to-incidents) is
+applied with `sync_back` and the Splunk team switches it on, so without that a change is kept and goes
+nowhere.
+
+[Sync](../../docs/design.md#sync) says what is not built.
 
 ## A new certificate
 

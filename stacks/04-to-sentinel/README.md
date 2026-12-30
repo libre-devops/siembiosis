@@ -2,7 +2,7 @@
 
 Everything that goes from Splunk to Microsoft Sentinel: the alerts the Splunk team picks, and the raw
 events they pick. Take either or both. Apply [01-platform](../01-platform/README.md) first: it holds the
-tables they land in.
+tables they land in. With `sync_back`, a change somebody makes to an incident in Splunk goes this way too.
 
 ## What it deploys
 
@@ -16,6 +16,9 @@ tables they land in.
 | Data collection rule `dcr-<short>-<loc>-<env>-004` | `libre-devops/data-collection/azurerm` | Says which files Azure Monitor Agent reads on a Splunk server, and shapes each line into `SplunkEvents_CL`. |
 | A diagnostic setting on the events' rule | `libre-devops/diagnostic-settings/azurerm` | Sends the rule's errors to the workspace, where [05-observability](../05-observability/README.md) looks for a row it refused. |
 | `Monitoring Metrics Publisher` on the events' rule | `libre-devops/role-assignment/azurerm` | Only with `vector_identity`. |
+| Logic App `logic-<short>-<loc>-<env>-incidents-004` | `libre-devops/logic-app-workflow/azapi` | Only with `sync_back`. Takes a change from Splunk's webhook and makes it to the incident in Sentinel. |
+| A role that reads and changes incidents, given at the workspace | `libre-devops/role-assignment/azurerm` | Only with `sync_back`. For that Logic App's managed identity, which can do nothing else. |
+| Analytics rule `Splunk incident change not made` | `libre-devops/sentinel-alert-rule/azurerm` | Only with `sync_back`. Raises an incident when that Logic App's run failed. |
 
 ## Alerts
 
@@ -223,12 +226,77 @@ To filter events out or to split one into columns, change [splunk-event.kql](que
   agent passes over an event dated outside them.
 - Never send a sourcetype that came from Microsoft. It would go round for ever, and both sides charge for it.
 
+## Changes to incidents
+
+Microsoft Sentinel leads and Splunk follows, and nothing here can change an incident. `sync_back` is the
+option for both ways: a change somebody asks for in Splunk is made in Sentinel.
+[Sync](../../docs/design.md#sync) says how the whole of it works.
+
+```sh
+./ldo-siem set sync_back true
+./ldo-siem apply to-sentinel
+```
+
+It takes `direction` at `both`, and `SecurityIncident` among `sentinel_tables`, since Splunk has to know
+an incident before it can ask for a change to it. Whoever applies the stack has to be an Owner of the
+resource group `01-platform` built: the Logic App's role is made here, and Azure lets only an Owner make
+a role.
+
+**1. Give the Splunk team the second address.** It is signed, like the first, and takes calls from the
+same addresses.
+
+```sh
+./ldo-siem webhook show --for incidents
+```
+
+**2. They switch the search on.** In the app
+[siembiosis_incidents](../03-to-splunk/README.md#incidents-kept-in-step), the search
+**SIEMbiosis: send changes to Microsoft Sentinel** has a Webhook action with no address, and no schedule.
+They give the action the address and switch the schedule on. Where Splunk keeps an allow list for
+webhooks, as Splunk Cloud does, the pattern for this one is `incidents_webhook_allow_list` in the output
+`splunk_settings`.
+
+With the test server `ldo-siem` does both, whenever this stack is applied, and switches the search off
+again when `sync_back` is taken away or the stack is destroyed.
+
+**3. Prove it.** With the test server, `./ldo-siem prove sync` asks Splunk for a change and finds it in
+Sentinel, then makes two changes at once and shows that Sentinel's stands.
+
+### What the Logic App does
+
+| What Splunk sends | What happens | How the run ends |
+| --- | --- | --- |
+| A change, and Sentinel still says what Splunk saw when it was asked for | The incident is written back as it was read, with the status, closing reason, severity and owner Splunk wants | Succeeded |
+| The same change again | Nothing. Sentinel says it already | Succeeded |
+| A change, and somebody has changed one of the four in Sentinel since | Nothing. Sentinel's own change stands | Cancelled |
+| A change to an incident that is not in this workspace | Nothing. The incident is not found | Failed |
+| Something that is not a change: a status Sentinel does not have, or an id that is not 36 characters | Nothing. Splunk gets a 400 | No run |
+
+- An incident that Splunk closes takes the comment "Closed in Splunk by" and whoever asked. One it
+  reopens loses its closing reason, as Sentinel asks.
+- An owner is a sign-in name, which Sentinel looks up. A name Sentinel does not know is kept as it was
+  given, and shows as an unknown user: Sentinel does not refuse it.
+- Everything else about the incident is written back as it was read: its title, description, labels and
+  times.
+
+### Limits
+
+- The Logic App reads the incident and then writes it. Where Sentinel changed it between the two,
+  Sentinel refuses the write, the run fails, and `Splunk incident change not made` fires within about
+  20 minutes. Splunk sends the change again twenty minutes after the first time, and it is then held
+  against what Sentinel says by then.
+- Splunk's webhook does not wait for an answer, so Splunk never sees a run fail. It learns that a change
+  was made from what Sentinel sends back, and gives up on one that has not shown after three tries.
+- One Splunk sends its changes to one workspace: the search has one address.
+- Comments are not sent, and neither is anything else about an incident.
+
 ## Settings
 
 | Variable | Default | Use |
 | --- | --- | --- |
 | `splunk_ip_addresses` | none | The addresses that may call the webhook. |
 | `test_server_enabled` | `false` | `true` when `02-splunk` is applied here. Its server's address may call the webhook too. |
+| `sync_back` | `false` | `true` to make in Sentinel a change somebody asks for in Splunk. See [Changes to incidents](#changes-to-incidents). |
 | `default_severity` | `Medium` | The severity of an incident whose alert does not give one. |
 | `splunk_server_ids` | none | The servers whose Azure Monitor Agent reads the events folder. |
 | `vector_identity` | none | The app registration Vector signs in as. `{}` is the one `03-to-splunk` made. |

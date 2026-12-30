@@ -54,13 +54,16 @@ nothing at Microsoft calls into Splunk. Either direction can be taken alone:
 | --- | --- | --- |
 | `pull` | Microsoft's incidents and events, into Splunk | 01, 03, 05, and 02 and 06 for a test server |
 | `push` | Splunk's alerts and events, into Sentinel | 01, 04, 05, and 02 for a test server |
-| `both`, the default | Both. Each SIEM sees what the other found, and neither changes what the other holds | All of them |
+| `both`, the default | Both. Each SIEM sees what the other found, and neither changes what the other holds unless `sync_back` says so | All of them |
 
 Splunk also follows what Microsoft Sentinel says of each incident. An app in Splunk keeps the status,
 closing reason, severity and owner of every Sentinel incident in a lookup, `siembiosis_incidents`, so a
 close or a new owner in Sentinel shows in Splunk a few minutes later. Sentinel leads and Splunk follows.
-Splunk leading, and both ways at once, are designed and not built: see
-[Push, pull and sync](docs/design.md#sync).
+
+Both ways is an option, and never the default. With `./ldo-siem set sync_back true`, a change somebody
+asks for in Splunk is made in Sentinel by a second Logic App, unless Sentinel has changed the incident
+since Splunk last heard: then Sentinel's own change stands. [Sync](docs/design.md#sync) says how each
+way works, and what is not built.
 
 [docs/design.md](docs/design.md) covers each route: what signs in with what, what the Splunk team is
 asked to do, and what changes in a private network.
@@ -180,13 +183,13 @@ when you need one, and `./ldo-siem <command> --help` what it takes.
 | `./ldo-siem status` | Says whether each route still carries data, and what was found. It ends with 1 when something needs a look, so a schedule can run it |
 | `./ldo-siem prove alerts`, `prove events` | Sends something marked through a route from Splunk, and waits for it in Sentinel |
 | `./ldo-siem prove all` | With the test server: sends an event and an alert, waits for the incident, and finds it back in Splunk, brought by both add-ons. It ends with 1 unless every route carried the mark |
-| `./ldo-siem prove sync` | With the test server: raises an incident in Sentinel, closes it there, and finds each state in Splunk's lookup |
+| `./ldo-siem prove sync` | With the test server: raises an incident in Sentinel, closes it there, and finds each state in Splunk's lookup. With `sync_back` it then asks Splunk for a change and finds it in Sentinel, and shows that Sentinel's own change stands where the two meet |
 | `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
 | `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all that the `direction` takes in order, with the settings kept. With the test server in use, `apply all` also uploads Splunk's files, keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
 | `./ldo-siem pipeline` | Prints the settings and the stacks for a run in GitHub Actions, as the Deploy workflow takes them |
 | `./ldo-siem server upload` | Takes Splunk's add-ons and licence to the test server, and restarts Splunk when one changed |
 | `./ldo-siem certificate rotate`, `retire`, `list` | Changes the certificate Splunk signs in with, with no gap |
-| `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or makes a new one and puts the old one out of use |
+| `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or makes a new one and puts the old one out of use. `--for incidents` is the address `sync_back` builds |
 | `./ldo-siem stream show`, `set`, `remove` | Turns Defender's stream of raw events on or off |
 | `./ldo-siem hub read` | Reads an event hub the way Splunk would, and says what is in it |
 
