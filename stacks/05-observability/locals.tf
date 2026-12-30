@@ -17,8 +17,13 @@ locals {
   unique         = join("", [for i in range(4) : substr("abcdefghijklmnop", parseint(substr(sha256(data.azurerm_client_config.current.subscription_id), i, 1), 16), 1)])
   namespace_name = "evhns-${var.short}-${var.loc}-${local.env}-${local.unique}-003"
 
+  # Splunk pulls from Microsoft and pushes to Microsoft Sentinel. An alert runs only where its direction
+  # is taken.
+  pulls  = var.direction != "push"
+  pushes = var.direction != "pull"
+
   # Both alerts about the hubs read the namespace's metrics, so either one has them sent to the workspace.
-  hubs_watched = var.alert_hubs_unread_enabled || var.alert_hubs_empty_enabled
+  hubs_watched = local.pulls && (var.alert_hubs_unread_enabled || var.alert_hubs_empty_enabled)
 
   # One scheduled query rule for each alert. The resource's name follows the naming convention, with a
   # word for what it watches. Its display name says what happened, since that is what the email shows.
@@ -103,7 +108,7 @@ locals {
       display_name = "Splunk has stopped reading the event hubs"
       description  = "Events have reached the namespace ${local.namespace_name} and nothing has read any for ${var.hubs_quiet_hours} hours. Splunk is down, its add-on's input is off, or it can no longer sign in. A hub keeps what has not been read for as long as event_hub_retention_days in 03-to-splunk says, and then it is lost."
       severity     = 1
-      enabled      = var.alert_hubs_unread_enabled
+      enabled      = local.pulls && var.alert_hubs_unread_enabled
       query        = local.queries.hubs_unread
       frequency    = var.alert_evaluation_frequency
       window       = local.window
@@ -116,7 +121,7 @@ locals {
       display_name = "Nothing is reaching the event hubs"
       description  = "Events reached the namespace ${local.namespace_name} within the last two days, and none has for ${var.hubs_quiet_hours} hours. Defender's stream is a setting of the tenant, which somebody may have removed, and a data export rule can be switched off. Splunk has nothing new to read meanwhile."
       severity     = 2
-      enabled      = var.alert_hubs_empty_enabled
+      enabled      = local.pulls && var.alert_hubs_empty_enabled
       query        = local.queries.hubs_empty
       frequency    = var.alert_evaluation_frequency
       window       = local.window
@@ -129,7 +134,7 @@ locals {
       display_name = "A Splunk server has stopped sending events"
       description  = "A server that sent Splunk's events to SplunkEvents_CL within the last two days has sent none for ${var.events_quiet_hours} hours. The sender on it has stopped, cannot sign in or cannot reach Azure, or Splunk no longer writes to its events folder. The files wait on the server, so nothing is lost until they are cleared out, which is after three days on the server 02-splunk builds."
       severity     = 1
-      enabled      = var.alert_events_stopped_enabled
+      enabled      = local.pushes && var.alert_events_stopped_enabled
       query        = local.queries.events_stopped
       frequency    = var.alert_evaluation_frequency
       window       = local.window
@@ -142,7 +147,7 @@ locals {
       display_name = "Splunk has stopped signing in to Microsoft"
       description  = "The app registration ${local.splunk_app_name} signed in within the last two days and has not for ${var.sign_in_quiet_hours} hours. Each thing it signs in to has an alert of its own: Microsoft Graph carries incidents, Azure Event Hubs carries Defender's events and Sentinel's tables, and Azure Monitor carries what Vector sends. A hub keeps what Splunk has not read for as long as event_hub_retention_days in 03-to-splunk says, and then it is lost."
       severity     = 1
-      enabled      = var.alert_sign_in_stopped_enabled
+      enabled      = local.pulls && var.alert_sign_in_stopped_enabled
       query        = local.queries.sign_in_stopped
       frequency    = var.alert_evaluation_frequency
       window       = local.window
@@ -155,7 +160,7 @@ locals {
       display_name = "Splunk could not sign in to Microsoft"
       description  = "Microsoft Entra ID refused a sign-in by the app registration ${local.splunk_app_name}. The usual cause is a certificate that has expired or that 03-to-splunk no longer holds. The sign-in-failed query gives the error code and what it said."
       severity     = 1
-      enabled      = var.alert_sign_in_failed_enabled
+      enabled      = local.pulls && var.alert_sign_in_failed_enabled
       query        = local.queries.sign_in_failed
       frequency    = var.alert_evaluation_frequency
       window       = local.window
@@ -168,7 +173,7 @@ locals {
       display_name = "Azure refused what Splunk sent"
       description  = "A data collection rule could not write an alert or an event from Splunk, and logged why. The row is dropped. The rows-refused query gives the rule, the stream and the message."
       severity     = 2
-      enabled      = var.alert_rows_refused_enabled
+      enabled      = local.pushes && var.alert_rows_refused_enabled
       query        = local.queries.rows_refused
       frequency    = var.alert_evaluation_frequency
       window       = local.window
@@ -181,7 +186,7 @@ locals {
       display_name = "Splunk's certificate is about to expire"
       description  = "A certificate Splunk may sign in to Microsoft with has ${var.certificate_expiry_warning_days} days or fewer left, or has expired. If Splunk still uses it when it lapses, incidents, Defender's events and Sentinel's tables stop reaching Splunk, and Vector stops sending. Whoever runs Splunk makes a new one, ldo-siem certificate rotate adds it, and ldo-siem certificate retire drops this one once Splunk has changed over."
       severity     = 2
-      enabled      = var.alert_certificate_expiry_enabled
+      enabled      = local.pulls && var.alert_certificate_expiry_enabled
       query        = local.queries.certificate_expiry
       frequency    = "P1D"
       window       = "P1D"
