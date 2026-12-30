@@ -27,10 +27,10 @@ Splunk's add-ons up with it. A server that is built again makes a new certificat
 carries it on. Nothing signs in to Microsoft with it when Splunk only pushes, so there it is not asked.
 """
 
-from ldo_siem import certificate, estate, terraform
+from ldo_siem import certificate, estate, server, terraform
 
-# The stack that builds the test server, which makes its own certificate on its first boot.
-SERVER = "02-splunk"
+# The stack that builds the test server, the two that use it, and the one that sets its add-ons up.
+SERVER, TO_SPLUNK, TO_SENTINEL, ADDONS = "02-splunk", "03-to-splunk", "04-to-sentinel", "06-splunk-addons"
 
 OPERATIONS = {
     "plan": "plan a stack, or all of them in order, against the remote state",
@@ -40,31 +40,58 @@ OPERATIONS = {
 
 
 def listed(workspace):
-    """Every stack, how to apply it, and whether the direction leaves it out."""
-    way = terraform.direction(workspace)
+    """Every stack, how to apply it, and why an apply of all leaves it out when it does."""
+    why = terraform.left_out(workspace)
     return "\n".join(
-        f"{folder}  (ldo-siem apply {folder.partition('-')[2]})" if folder not in terraform.LEFT_OUT[way] else f"{folder}  (left out: direction is {way})"
+        f"{folder}  (left out: {why[folder]})" if folder in why else f"{folder}  (ldo-siem apply {folder.partition('-')[2]})"
         for folder in terraform.built()
     )
 
 
 def operate(workspace, operation, stack="all"):
     """One Terraform operation over a stack or all of them. What it returns is how the run ended."""
-    if operation == "apply" and terraform.named(stack) == "all":
-        way, folders = terraform.direction(workspace), terraform.taken(workspace)
-        if way != "push" and SERVER in folders and estate.setting(workspace, "test_server_enabled") == "true":
-            return apply_around_the_certificate(workspace, folders)
+    if operation == "apply" and terraform.named(stack) == "all" and terraform.with_server(workspace):
+        return apply_with_the_server(workspace)
     return terraform.operate(workspace, operation, stack)
 
 
-def apply_around_the_certificate(workspace, folders):
-    """Apply the stacks, keeping the test server's certificate once the server is there to ask."""
+def say(*lines):
+    """Print what was done between two runs, where something was."""
+    for line in lines:
+        if line:
+            print(line, flush=True)
+
+
+def apply_with_the_server(workspace):
+    """Apply the stacks, and do between them what the test server needs, so that nothing is left to do by hand.
+
+    Once the server is built it is given Splunk's files, and the certificate it made is kept for the
+    stacks that hand it to Microsoft. Azure Monitor Agent fetches a rule 04-to-sentinel makes, so on a
+    first apply the server is applied once more when that rule is there. The add-ons are set up last.
+    """
+    names, folders = estate.Names(workspace), terraform.taken(workspace)
     after = folders.index(SERVER) + 1
-    ended = terraform.run(workspace, "apply", ",".join(folders[:after]))
+    # The agent is wanted wherever events go to Sentinel, unless someone has kept it switched off.
+    agent = TO_SENTINEL in folders and estate.setting(workspace, server.AGENT) != "false"
+    waits = agent and not server.rule_there(names)
+    say(server.let_in(workspace), None if waits or not agent else server.keep_agent(workspace))
+
+    ended = terraform.run(workspace, "apply", ",".join(folders[:after]), {server.AGENT: "false"} if waits else None)
     if ended:
         return ended
-    print(certificate.follow(workspace), flush=True)
-    return terraform.run(workspace, "apply", ",".join(folders[after:])) if folders[after:] else 0
+    say(server.supply(workspace), certificate.follow(workspace) if TO_SPLUNK in folders else None)
+
+    rest = folders[after:]
+    if not waits:
+        return terraform.run(workspace, "apply", ",".join(rest)) if rest else 0
+    ended = terraform.run(workspace, "apply", ",".join(folder for folder in rest if folder != ADDONS))
+    if ended:
+        return ended
+    say(server.keep_agent(workspace))
+    ended = terraform.run(workspace, "apply", SERVER)
+    if ended or ADDONS not in rest:
+        return ended
+    return terraform.run(workspace, "apply", ADDONS)
 
 
 def register(commands, shared):

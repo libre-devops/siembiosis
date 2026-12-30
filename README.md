@@ -120,6 +120,20 @@ Let one plan, apply or destroy finish before the next starts on the same machine
 and `retire` included, since both apply. Each opens the state account to the machine's address while it
 runs and shuts it when it ends, so the first of two to finish would shut the second out.
 
+`./ldo-siem apply all` takes every stack in order, and leaves out the Splunk server to test against
+unless you ask for one. To have it, put Splunk's add-ons and your licence beside the stacks, where git
+ignores them, and say so:
+
+```sh
+./ldo-siem set test_server_enabled true
+./ldo-siem set accept_splunk_terms true   # you accept Splunk's General Terms
+./ldo-siem apply all
+```
+
+That one apply builds the server, uploads the files, hands the certificate the server made to Microsoft,
+puts Azure Monitor Agent on the server and sets up Splunk's add-ons, with nothing to do in between.
+[02-splunk](stacks/02-splunk/README.md#use-it) says what each of those is, and how to do one by hand.
+
 To take one direction alone, say so before the first apply. `./ldo-siem stacks` then shows what is left
 out, and plan and apply leave it out too:
 
@@ -148,7 +162,8 @@ when you need one, and `./ldo-siem <command> --help` what it takes.
 | `./ldo-siem status` | Says whether each route still carries data, and what was found. It ends with 1 when something needs a look, so a schedule can run it |
 | `./ldo-siem prove alerts`, `prove events` | Sends something marked through a route from Splunk, and waits for it in Sentinel |
 | `./ldo-siem set`, `unset`, `settings` | Keeps a setting for the environment, drops one, or lists them |
-| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all that the `direction` takes in order, with the settings kept. With the test server in use, `apply all` also keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
+| `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or all that the `direction` takes in order, with the settings kept. With the test server in use, `apply all` also uploads Splunk's files, keeps the server's certificate on its way through, and ends by setting up Splunk's add-ons on it |
+| `./ldo-siem server upload` | Takes Splunk's add-ons and licence to the test server, and restarts Splunk when one changed |
 | `./ldo-siem certificate rotate`, `retire`, `list` | Changes the certificate Splunk signs in with, with no gap |
 | `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or makes a new one and puts the old one out of use |
 | `./ldo-siem stream show`, `set`, `remove` | Turns Defender's stream of raw events on or off |

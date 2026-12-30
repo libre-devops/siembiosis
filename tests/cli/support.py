@@ -64,7 +64,8 @@ class Azure:
     """
 
     def __init__(self, *answers, applies=0):
-        self.answers = [(("account", "show"), SUBSCRIPTION), *answers]
+        # "account show" as one phrase: a storage command has --account-name and --only-show-errors in it.
+        self.answers = [(("account show",), SUBSCRIPTION), *answers]
         self.asked, self.applied, self.applies = [], [], applies
 
     def __call__(self, command, env=None, **_):

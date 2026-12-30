@@ -75,9 +75,12 @@ def environment(workspace, existing):
     return passed, kept, overridden
 
 
-def run_with(workspace, command):
-    """Run a command with the settings in its environment, and end as it ends."""
-    passed, kept, overridden = environment(workspace, os.environ)
+def run_with(workspace, command, held=None):
+    """Run a command with the settings in its environment, and end as it ends.
+
+    A setting in held is given that value for this run alone, whatever is kept.
+    """
+    passed, kept, overridden = environment(workspace, {**os.environ, **{f"TF_VAR_{name}": value for name, value in (held or {}).items()}})
     file = estate.settings_file(workspace).name
     if kept:
         print(f"Settings from {file}: {', '.join(kept)}.", file=sys.stderr)
