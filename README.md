@@ -9,8 +9,8 @@
 
 # SIEMbiosis
 
-A reference integration between Microsoft Sentinel, Microsoft Defender XDR and Splunk, built as small
-Terraform stacks from the Libre DevOps modules. Clone it, point it at a subscription and apply it.
+A reference architecture for bringing other SIEMs and log sources into Microsoft Sentinel, built as
+small Terraform stacks from the Libre DevOps modules. Clone it, point it at a subscription and apply it.
 
 [![CI](https://github.com/libre-devops/siembiosis/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/siembiosis/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/libre-devops/siembiosis/actions/workflows/codeql.yml/badge.svg)](https://github.com/libre-devops/siembiosis/actions/workflows/codeql.yml)
@@ -21,12 +21,18 @@ Terraform stacks from the Libre DevOps modules. Clone it, point it at a subscrip
 
 ---
 
-SIEMbiosis is for organisations that run Microsoft Sentinel and Splunk side by side. Terraform deploys
-the Azure resources that carry incidents and raw events from Microsoft to Splunk, and alerts and raw
-events from Splunk to Microsoft Sentinel, and keeps the state of each incident synchronised between the
-two. Splunk uses its own supported add-ons, every connection is outbound from Splunk's network, and each
-route authenticates with a managed identity where the products support one. Each stack is small enough
-to read and is composed from the published Libre DevOps modules.
+SIEMbiosis is for organisations that make Microsoft Sentinel their SIEM and hold security data
+somewhere else as well: in another SIEM, or in a log source that Sentinel does not collect by itself.
+Microsoft Sentinel is the destination. Terraform deploys the Azure resources that bring a source's data
+into the workspace, and nothing flows back to the source.
+
+Splunk is the first source, and the one exception to that direction. Splunk is ubiquitous, and an
+organisation that adopts Microsoft Sentinel usually keeps Splunk in service beside it. SIEMbiosis
+therefore also carries Microsoft's incidents and raw events to Splunk, and keeps the state of each
+incident synchronised between the two. Splunk uses its own supported add-ons, every connection is
+outbound from Splunk's network, and each route authenticates with a managed identity where the products
+support one. Each stack is small enough to read and is composed from the published Libre DevOps
+modules.
 
 ---
 
@@ -83,18 +89,19 @@ server, the Splunk team completes the Splunk side: the steps are in
 
 ## How it works
 
-Five routes carry security data between the two platforms, three to Splunk and two to Microsoft
-Sentinel.
+A source's data reaches Microsoft Sentinel over a route that Terraform deploys. Splunk has five routes:
+two carry its alerts and events into Microsoft Sentinel, as any source's do, and three carry Microsoft's
+data to Splunk.
 
-![Five routes. Three go from Microsoft to Splunk: incidents through Microsoft Graph, raw Defender events through an Event Hub, and Sentinel tables through a data export rule and Event Hubs. Two go from Splunk to Sentinel: alerts through a webhook and a Logic App, and events through files that an agent on the Splunk server reads.](docs/diagrams/export/siembiosis-Routes.svg)
+![Five routes. Two go from Splunk into Microsoft Sentinel: alerts through a webhook and a Logic App, and events through files that an agent on the Splunk server reads. Three go from Microsoft to Splunk: Sentinel tables through a data export rule and Event Hubs, raw Defender events through an Event Hub, and incidents through Microsoft Graph.](docs/diagrams/export/siembiosis-Routes.svg)
 
 | | Route | How it works |
 | --- | --- | --- |
-| 1 | Defender and Sentinel incidents, to Splunk | The Splunk Add-on for Microsoft Security polls Microsoft Graph. Microsoft Sentinel's incidents are included once the workspace is connected to the Defender portal |
-| 2 | Raw Defender events, to Splunk | Defender XDR streams its advanced hunting tables to an Event Hub, and the same add-on reads it |
+| 1 | Splunk alerts, into Sentinel | Splunk's webhook alert action calls a Logic App, which writes a row to `SplunkAlerts_CL`, and an analytics rule raises the incident |
+| 2 | Splunk events, into Sentinel | Splunk writes the events you select to a folder, and Azure Monitor Agent or Vector sends them to `SplunkEvents_CL` |
 | 3 | Sentinel tables, to Splunk | A data export rule sends the tables you list to an Event Hub, and the Splunk Add-on for Microsoft Cloud Services reads it |
-| 4 | Splunk alerts, to Sentinel | Splunk's webhook alert action calls a Logic App, which writes a row to `SplunkAlerts_CL`, and an analytics rule raises the incident |
-| 5 | Splunk events, to Sentinel | Splunk writes the events you select to a folder, and Azure Monitor Agent or Vector sends them to `SplunkEvents_CL` |
+| 4 | Raw Defender events, to Splunk | Defender XDR streams its advanced hunting tables to an Event Hub, and the Splunk Add-on for Microsoft Security reads it |
+| 5 | Defender and Sentinel incidents, to Splunk | The same add-on polls Microsoft Graph. Microsoft Sentinel's incidents are included once the workspace is connected to the Defender portal |
 
 Microsoft Sentinel alone is sufficient for four of the five routes. It needs no Microsoft 365 E5
 licence, and Microsoft Graph returns its incidents once the workspace is connected to the Defender
@@ -108,22 +115,23 @@ portal. Raw Defender events are the one route that requires a Defender product.
 | [04-to-sentinel](stacks/04-to-sentinel/README.md) | The routes to Microsoft Sentinel, the steps for the Splunk team, and two-way synchronisation |
 | [05-observability](stacks/05-observability/README.md) | The alerts on each route, and what each one detects |
 | [02-splunk](stacks/02-splunk/README.md) and [06-splunk-addons](stacks/06-splunk-addons/README.md) | The optional test server, and how its add-ons are configured without a manual step |
-| [policies](policies/README.md) | The Terraform policies that define the boundaries between the two platforms |
+| [policies](policies/README.md) | The Terraform policies that define the boundaries between Microsoft's cloud and Splunk |
 
 ## Deployment modes
 
-Either direction can be deployed without the other. The `direction` setting selects the routes an
-estate deploys, from Splunk's point of view, and `./ldo-siem stacks` lists the stacks it excludes.
+Splunk's routes run in two directions, and either can be deployed without the other. The `direction`
+setting selects the routes an estate deploys, from Splunk's point of view, and `./ldo-siem stacks` lists
+the stacks it excludes.
 
 | `direction` | What it carries | Stacks |
 | --- | --- | --- |
+| `push` | Splunk's alerts and events, into Microsoft Sentinel | 01, 04, 05, and 02 for a test server |
 | `pull` | Microsoft's incidents and events, to Splunk | 01, 03, 05, and 02 and 06 for a test server |
-| `push` | Splunk's alerts and events, to Microsoft Sentinel | 01, 04, 05, and 02 for a test server |
 | `both`, the default | Both. Each platform sees what the other detected, and neither changes what the other holds unless `sync_back` is enabled | All of them |
 
 ```sh
+./ldo-siem set direction push   # Splunk into Sentinel only
 ./ldo-siem set direction pull   # Microsoft to Splunk only
-./ldo-siem set direction push   # Splunk to Sentinel only
 ./ldo-siem unset direction      # both
 ```
 
@@ -151,11 +159,11 @@ directions, how conflicts are resolved, and what is out of scope.
 
 ## Network boundary
 
-Every connection between the two platforms is outbound from Splunk's network, over TLS. Splunk pulls
-the first three routes and pushes the last two, and nothing in Microsoft's cloud connects to Splunk, so
-Splunk's network needs outbound access only.
+Every connection between Microsoft's cloud and Splunk is outbound from Splunk's network, over TLS.
+Splunk pushes the first two routes and pulls the last three, and nothing in Microsoft's cloud connects
+to Splunk, so Splunk's network needs outbound access only.
 
-![Five connections, each opened from Splunk's network. Splunk's add-ons pull incidents from Microsoft Graph, raw Defender events from an Event Hub and Sentinel tables from Event Hubs. Splunk's webhook pushes alerts to a Logic App, and the agent on its server pushes events to a data collection endpoint. Inside Microsoft's cloud, Defender and the data export rule write to the hubs, and the Logic App and the endpoint write to Sentinel's tables. There is no inbound connection to Splunk's network.](docs/diagrams/export/siembiosis-Connections.svg)
+![Five connections, each opened from Splunk's network. Splunk's webhook pushes alerts to a Logic App, and the agent on its server pushes events to a data collection endpoint. Splunk's add-ons pull Sentinel tables from Event Hubs, raw Defender events from an Event Hub and incidents from Microsoft Graph. Inside Microsoft's cloud, the Logic App and the endpoint write to Sentinel's tables, and the data export rule and Defender write to the hubs. There is no inbound connection to Splunk's network.](docs/diagrams/export/siembiosis-Connections.svg)
 
 - Splunk's add-ons authenticate as one app registration, with a certificate. The app registration holds
   `SecurityIncident.Read.All` and `Azure Event Hubs Data Receiver`, and cannot change an incident.
@@ -262,7 +270,7 @@ lists the recipes.
 | tflint | Terraform's recommended rules and the azurerm ruleset, over each stack | `just lint` |
 | trivy | A HIGH or CRITICAL misconfiguration | `just scan` |
 | Tests | A stack that no longer plans the right resources, or accepts a setting it should reject, with every provider mocked | `just test` |
-| Terraform policies | A fault in the policies that define the boundaries between the two platforms: their format, the attributes they read, and their tests. The check also confirms that a test fails when any one condition is removed | `just policy` |
+| Terraform policies | A fault in the policies that define the boundaries between Microsoft's cloud and Splunk: their format, the attributes they read, and their tests. The check also confirms that a test fails when any one condition is removed | `just policy` |
 | Command tests | A fault in `ldo-siem`, with Azure mocked | `just test-cli` |
 | Script tests | A fault in the scripts, or in the configuration of the Splunk apps | `just test-scripts` |
 | Vector | A fault in the Vector configuration that a Splunk server without Azure Arc runs | `just vector` |
@@ -296,7 +304,7 @@ stacks/04-to-sentinel/     the Logic Apps, the analytics rules and the data coll
 stacks/05-observability/   the Azure Monitor alerts on each route
 stacks/06-splunk-addons/   Splunk's add-ons on the test server, configured through a temporary Bastion
 cli/ldo_siem/              the ldo-siem command
-policies/                  the Terraform policies that define the boundaries between the two platforms
+policies/                  the Terraform policies that define the boundaries between Microsoft's cloud and Splunk
 docs/                      the design, and the diagrams
 scripts/                   the deploy script, the link check and the Vector check
 tests/                     tests for the command, the scripts, the policies and the Vector configuration

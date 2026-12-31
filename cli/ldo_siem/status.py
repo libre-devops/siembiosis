@@ -28,7 +28,7 @@ OK, LOOK, QUIET, OFF, UNKNOWN = "ok", "LOOK", "quiet", "off", "unknown"
 # They are 05-observability's variables, so a setting kept for that stack is used here as well.
 LIMITS = {"hubs_quiet_hours": 6, "events_quiet_hours": 6, "sign_in_quiet_hours": 30, "certificate_expiry_warning_days": 30}
 
-HUBS = {"evh-defender": "Raw Defender events to Splunk", "evh-sentinel": "Sentinel tables to Splunk"}
+HUBS = {"evh-sentinel": "Sentinel tables to Splunk", "evh-defender": "Raw Defender events to Splunk"}
 
 SIGN_INS = """union isfuzzy=true
     (datatable (TimeGenerated: datetime, SignedInAs: string, Resource: string, Result: string) []),
@@ -249,12 +249,12 @@ def certificates(found):
 
 # Each line, and what works it out. A check that gives several lines names its own.
 CHECKS = (
-    ("Incidents to Splunk", incidents),
-    (None, hubs),
     ("Splunk alerts to Sentinel", alerts),
     ("Splunk events to Sentinel", events),
     ("Incident changes to Sentinel", changes),
     ("Rows Azure refused", refused),
+    (None, hubs),
+    ("Incidents to Splunk", incidents),
     ("Splunk's certificates", certificates),
 )
 
