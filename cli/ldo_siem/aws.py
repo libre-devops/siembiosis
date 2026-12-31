@@ -39,6 +39,11 @@ FINDINGS = """union isfuzzy=true
 | take 1"""
 
 
+# What 07-aws-to-sentinel calls Sentinel's connector, and the version of Sentinel's API that knows its kind.
+CONNECTOR = "aws-cloudtrail"
+CONNECTORS = "2022-10-01-preview"
+
+
 class Refused(SystemExit):
     """The AWS CLI said no. Left alone it ends the command with what AWS said."""
 
@@ -77,6 +82,24 @@ def ready(stack):
             "Sign in with `aws login`, or set AWS_PROFILE, and run it again. The Deploy workflow signs in by itself, with OpenID Connect.\n"
             f"To leave AWS out here: `ldo-siem unset aws_method`."
         )
+
+
+def remains(names):
+    """Whether what 07-aws-to-sentinel builds in Azure is there: the push route's resource group, or the
+    pull route's connector. A destroy of all asks, so that a stack built before its method was taken
+    away is not left behind. False where Azure will not say."""
+    try:
+        if estate.az("group", "exists", "--name", names.aws_group, text=True) == "true":
+            return True
+        found = estate.az(
+            "rest", "--method", "get", "--url",
+            f"https://management.azure.com/subscriptions/{estate.subscription()}/resourceGroups/{names.platform_group}"
+            f"/providers/Microsoft.OperationalInsights/workspaces/{names.workspace_name}"
+            f"/providers/Microsoft.SecurityInsights/dataConnectors?api-version={CONNECTORS}",
+        )
+    except estate.Refused:
+        return False
+    return any(one.get("name") == CONNECTOR for one in (found or {}).get("value", []))
 
 
 def finding(marked, region, now=None):

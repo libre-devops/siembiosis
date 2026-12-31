@@ -117,8 +117,9 @@ after a call, and up to fifteen, so each step waits up to 30 minutes.
 For push it invokes the function with a marked finding of its own, of the lowest severity, and waits
 for it in `AWSGuardDuty`.
 
-`./ldo-siem unset aws_method` excludes the stack again. Destroy it first, with
-`./ldo-siem destroy aws-to-sentinel`: a stack that is excluded is not destroyed with the others.
+`./ldo-siem unset aws_method` excludes the stack from every later apply and removes nothing. Destroy it
+with `./ldo-siem destroy aws-to-sentinel`. `./ldo-siem destroy` of every stack removes it as well while
+it is still built, whether or not the setting is still there, so that nothing is left behind.
 
 The [Prove AWS](../../.github/workflows/prove-aws.yml) workflow does all of this in an environment of
 its own: it applies the platform and this stack, proves each route, destroys both, and fails if

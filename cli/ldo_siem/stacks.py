@@ -27,8 +27,8 @@ AWS is a source only where a method is set, and 07-aws-to-sentinel is left out u
     ldo-siem unset aws_method      AWS is left out again
 
 That stack builds in AWS as well as in Azure, so a run that takes it stops, before anything is planned,
-on a machine that is not signed in to AWS. A destroy of all takes it where a method is set. Where the
-method was taken away with the stack still built, `ldo-siem destroy aws-to-sentinel` removes it by name.
+on a machine that is not signed in to AWS. A destroy of all takes it where a method is set, and where
+the stack is still built though the method has been taken away since, and says so.
 
 Where 02-splunk's server is in use, `apply all` stops once between the stacks: when the server is built
 it asks it for its certificate and keeps that, so the stacks after it give it to Microsoft and set
@@ -71,24 +71,22 @@ def listed(workspace):
     )
 
 
-def changes_server(workspace, operation, stack):
-    """Whether a run changes something on the test server: its own two stacks, and 04-to-sentinel where
-    its Splunk is told what that stack built. A plan changes nothing."""
+def changes_server(workspace, operation, folders):
+    """Whether a run over these folders changes something on the test server: its own two stacks, and
+    04-to-sentinel where its Splunk is told what that stack built. A plan changes nothing."""
     if operation == "plan":
         return False
-    folder = terraform.named(stack)
-    if operation == "destroy":
-        folders = terraform.destroyed(workspace, stack)
-    else:
-        folders = terraform.chosen(workspace, stack)
     return any(one in folders for one in terraform.SERVER_STACKS) or (TO_SENTINEL in folders and terraform.with_server(workspace))
 
 
 def operate(workspace, operation, stack="all"):
     """One Terraform operation over a stack or all of them. What it returns is how the run ended."""
-    if terraform.AWS in (terraform.destroyed(workspace, stack) if operation == "destroy" else terraform.chosen(workspace, stack)):
+    folders = terraform.destroyed(workspace, stack) if operation == "destroy" else terraform.chosen(workspace, stack)
+    if terraform.AWS in folders:
+        if not terraform.aws_method(workspace) and terraform.named(stack) == "all":
+            say(f"{terraform.AWS} is still built here, so it is destroyed too, though aws_method is no longer set.")
         aws.ready(terraform.AWS)
-    if changes_server(workspace, operation, stack):
+    if changes_server(workspace, operation, folders):
         # A destroy of everything, or of the server's own stack, leaves no server to charge for.
         say(server.wake(workspace, stays=not (operation == "destroy" and terraform.named(stack) in ("all", SERVER))))
     if operation == "apply" and terraform.named(stack) == "all" and terraform.with_server(workspace):
@@ -100,7 +98,7 @@ def operate(workspace, operation, stack="all"):
     # The test server's Splunk follows 04-to-sentinel alone too: a destroy of all takes the server with it.
     follows = operation in ("apply", "destroy") and terraform.named(stack) == TO_SENTINEL and terraform.with_server(workspace)
     sent = follows and server.changes_built(estate.Names(workspace))
-    ended = terraform.operate(workspace, operation, stack)
+    ended = terraform.operate(workspace, operation, stack, folders)
     if follows and not ended:
         say(sync_back_followed(workspace, sent, going=operation == "destroy"))
     return ended
