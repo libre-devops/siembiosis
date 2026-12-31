@@ -6,6 +6,7 @@
     ldo-siem prove events --from hand
     ldo-siem prove all
     ldo-siem prove sync
+    ldo-siem prove aws
 
 An alert is posted to the webhook as Splunk would post one, and looked for in SplunkAlerts_CL and then
 among Microsoft Sentinel's incidents. An event is one line written to the folder Splunk writes events
@@ -31,6 +32,14 @@ and an owner, and waits for the lookup to say the same. The incident it leaves i
 With sync_back it goes on to the way back, which takes about twenty minutes more. It asks Splunk to
 reopen the incident and waits for Sentinel to say so. Then it changes the incident in Sentinel and, before
 Splunk has heard, asks Splunk for another change, and waits for Splunk to drop its own: Sentinel leads.
+
+`prove aws` shows each route 07-aws-to-sentinel built, with the AWS CLI, signed in. For the pull route it
+makes one call to AWS that carries the mark, which CloudTrail records, and waits for that record in
+AWSCloudTrail: CloudTrail takes five to fifteen minutes to write a log file, so each step waits 30 minutes
+unless you say. For the push route it hands the function a finding that carries the mark, and waits for
+it in AWSGuardDuty. That shows the function, its sign-in to Microsoft and the rule in Azure. The finding
+is ldo-siem's own, of the lowest severity, and says so. That GuardDuty's findings reach the function is
+for a finding of GuardDuty's to show, since nothing else can raise one.
 """
 
 import argparse
@@ -43,7 +52,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from ldo_siem import estate, terraform, webhook
+from ldo_siem import aws, estate, terraform, webhook
 
 # How often the workspace is asked, in seconds. A row takes a minute or two to be there to find.
 EVERY = 15
@@ -447,12 +456,76 @@ def prove_back(chosen, names, address, marked, owned):
     return 0
 
 
-ROUTES = {"alerts": prove_alerts, "events": prove_events, "all": prove_all, "sync": prove_sync}
+# How long the function is tried again. A new identity in Microsoft Entra ID, and its right to send to
+# the rule, can each take a few minutes to be known everywhere.
+SETTLES = 600
+
+
+def prove_aws_pull(chosen, names, logs, marked):
+    started = time.monotonic()
+    aws.cli("sts", "get-caller-identity", "--region", names.aws_region, marked=marked)
+    print(f"Made one call to AWS marked {marked}.\nWaiting up to {chosen.wait} minutes for CloudTrail's record of it in AWSCloudTrail.")
+    row = wait_for(logs, aws.TRAIL.format(mark=marked), "It is in AWSCloudTrail", started + chosen.wait * 60, started)
+    if not row:
+        print(
+            "It has not arrived. CloudTrail writes a log file some five minutes after a call, and up to fifteen.\n"
+            f"In AWS, see whether the queue {names.aws_queue} holds messages nobody reads. In Microsoft Sentinel, the connector's page says what it could not do.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"The pull route carries: CloudTrail recorded {row['EventName']}, and Microsoft Sentinel fetched the log file.")
+    return 0
+
+
+def prove_aws_push(chosen, names, logs, marked):
+    started = time.monotonic()
+    complained, told = aws.handed(names, aws.finding(marked, names.aws_region)), False
+    while complained and time.monotonic() + EVERY < started + SETTLES:
+        if not told:
+            print(f"The function could not send it yet: {complained}\nTrying again for up to {SETTLES // 60} minutes, since a new identity takes a while to be known.")
+            told = True
+        time.sleep(EVERY)
+        complained = aws.handed(names, aws.finding(marked, names.aws_region))
+    if complained:
+        print(f"The function {names.aws_function} could not send the finding: {complained}", file=sys.stderr)
+        return 1
+    print(f"The function sent the finding {marked}.\nWaiting up to {chosen.wait} minutes for it in AWSGuardDuty.")
+    if not wait_for(logs, aws.FINDINGS.format(mark=marked), "It is in AWSGuardDuty", time.monotonic() + chosen.wait * 60, started):
+        print("It has not arrived. The table DCRLogErrors in the workspace holds what the rule refused, and why.", file=sys.stderr)
+        return 1
+    print("The push route carries: the function signed in to Microsoft with a token from AWS, and the rule wrote the row.")
+    return 0
+
+
+def prove_aws(chosen, names, logs):
+    """Each route this environment has from AWS. Both are tried, so one that fails does not hide the other."""
+    method = terraform.aws_method(chosen.workspace)
+    if not method:
+        raise SystemExit("aws_method is not set, so AWS is not a source here. `ldo-siem set aws_method both`, then `ldo-siem apply aws-to-sentinel`.")
+    if not aws.there():
+        raise SystemExit("`prove aws` makes its marked call, and hands the function its finding, with the AWS CLI, which is not on this machine.")
+    if not aws.signed_in():
+        raise SystemExit("This machine is not signed in to AWS: `aws login`, or set AWS_PROFILE.")
+    marked, ended = mark(), 0
+    if method in ("both", "pull"):
+        ended = prove_aws_pull(chosen, names, logs, marked) or ended
+    if method in ("both", "push"):
+        ended = prove_aws_push(chosen, names, logs, marked) or ended
+    return ended
+
+
+ROUTES = {"alerts": prove_alerts, "events": prove_events, "all": prove_all, "sync": prove_sync, "aws": prove_aws}
+
+# Who sends, where nobody says. `aws` is always sent from here, with the AWS CLI.
+SENDERS = {"alerts": "here", "events": "hand", "all": "test-server", "sync": "test-server", "aws": "here"}
+# How long each step waits, in minutes, where nobody says.
+WAITS = {"aws": 30}
 
 
 def prove(chosen):
     names = estate.Names(chosen.workspace)
-    chosen.sender = chosen.sender or {"alerts": "here", "events": "hand", "all": "test-server", "sync": "test-server"}[chosen.route]
+    chosen.sender = chosen.sender or SENDERS[chosen.route]
+    chosen.wait = chosen.wait or WAITS.get(chosen.route, 15)
     if (chosen.route, chosen.sender) == ("events", "here"):
         raise SystemExit("An event is a line in a folder on the Splunk server, so it cannot be sent from here. Use `--from test-server` or `--from hand`.")
     return ROUTES[chosen.route](chosen, names, estate.workspace_id(names))
@@ -463,7 +536,7 @@ def register(commands, shared):
         "prove", parents=[shared], help="send something marked through a route, and wait for it at the other end",
         description=__doc__.partition("\n\n")[2], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    one.add_argument("route", choices=sorted(ROUTES), help="alerts, from Splunk's webhook to an incident, events, from Splunk's folder to the table, all, which also finds the incident back in Splunk, or sync, which changes an incident in Sentinel and finds its new state in Splunk")
+    one.add_argument("route", choices=sorted(ROUTES), help="alerts, from Splunk's webhook to an incident, events, from Splunk's folder to the table, all, which also finds the incident back in Splunk, sync, which changes an incident in Sentinel and finds its new state in Splunk, or aws, which sends something marked through each route from AWS")
     one.add_argument("--from", dest="sender", choices=("here", "test-server", "hand"), help="who sends it. An alert goes from here unless you say, an event by hand, and all from the test server")
-    one.add_argument("--wait", type=int, default=15, metavar="MINUTES", help="how long to wait at each step, which is 15 minutes unless you say. A workspace that is new takes longer over its first rows")
+    one.add_argument("--wait", type=int, default=None, metavar="MINUTES", help="how long to wait at each step, which is 15 minutes unless you say, and 30 for aws. A workspace that is new takes longer over its first rows")
     one.set_defaults(run=prove)

@@ -105,7 +105,7 @@ class Handed(support.Estate):
     def test_every_stack_is_the_default_and_a_destroy_is_a_destroy(self):
         azure = support.Azure()
         self.ldo_siem("destroy", azure=azure)
-        self.assertEqual((azure.applied, self.ended, self.said), ([("destroy", "all", {})], 0, ""))
+        self.assertEqual((azure.applied, self.ended, self.said), ([("destroy", "01-platform,02-splunk,03-to-splunk,04-to-sentinel,05-observability,06-splunk-addons", {})], 0, ""))
 
     def test_a_stack_that_is_not_there_is_refused_before_anything_runs(self):
         azure = support.Azure()

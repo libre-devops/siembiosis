@@ -19,6 +19,10 @@ LEFT_OUT = {
 # The test server and what is set up on it. An apply of all takes them only where the server is wanted.
 SERVER_STACKS = ("02-splunk", "06-splunk-addons")
 
+# AWS as a source. Its stack signs in to AWS as well as Azure, so nothing takes it until a method is set.
+AWS = "07-aws-to-sentinel"
+AWS_METHODS = ("both", "pull", "push")
+
 
 def built():
     """The stacks that hold Terraform, in the order an apply takes them."""
@@ -53,6 +57,19 @@ def sends_back(workspace):
     return estate.setting(workspace, "sync_back") == "true"
 
 
+def aws_method(workspace):
+    """How AWS's logs reach Microsoft Sentinel here: both, pull or push. Nothing where AWS is not a source."""
+    chosen = estate.setting(workspace, "aws_method")
+    if chosen and chosen not in AWS_METHODS:
+        raise SystemExit(f"aws_method is {chosen}. It has to be {', '.join(AWS_METHODS)}: `ldo-siem set aws_method both`.")
+    return chosen or None
+
+
+def offered(workspace):
+    """The stacks this environment can have: every one, without AWS's until a method is set."""
+    return [folder for folder in built() if folder != AWS or aws_method(workspace)]
+
+
 def with_server(workspace):
     """Whether this environment has the test server 02-splunk builds."""
     return estate.setting(workspace, "test_server_enabled") == "true"
@@ -65,6 +82,8 @@ def left_out(workspace):
     if not with_server(workspace):
         for folder in SERVER_STACKS:
             why.setdefault(folder, "test_server_enabled is not true")
+    if not aws_method(workspace):
+        why[AWS] = "aws_method is not set"
     return why
 
 
@@ -88,16 +107,23 @@ def chosen(workspace, stack="all"):
     folder = named(stack)
     if folder == "all":
         return taken(workspace)
-    way = direction(workspace)
+    way, short = direction(workspace), folder.partition("-")[2]
     if folder in LEFT_OUT[way]:
-        short = folder.partition("-")[2]
         raise SystemExit(f"direction is {way}, which leaves {folder} out. `ldo-siem set direction both` takes it, and `ldo-siem destroy {short}` removes one built before.")
+    if folder == AWS and not aws_method(workspace):
+        raise SystemExit(f"aws_method is not set, which leaves {folder} out. `ldo-siem set aws_method both` takes it, and `ldo-siem destroy {short}` removes one built before.")
     return [folder]
+
+
+def destroyed(workspace, stack="all"):
+    """The folders a destroy takes. It takes whatever it is asked for by name, since a stack built under
+    other settings may still be there. All is every stack this environment can have: AWS's is taken
+    only where a method is set, because the run has to be signed in to AWS for it."""
+    folder = named(stack)
+    return offered(workspace) if folder == "all" else [folder]
 
 
 def operate(workspace, operation, stack="all"):
     """One Terraform operation over a stack, or all that are taken here. It returns how the run ended."""
-    if operation == "destroy":
-        return run(workspace, operation, named(stack))
-    folders = chosen(workspace, stack)
+    folders = destroyed(workspace, stack) if operation == "destroy" else chosen(workspace, stack)
     return run(workspace, operation, "all" if folders == built() else ",".join(folders))
