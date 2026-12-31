@@ -42,3 +42,6 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# The zip Terraform makes of a function, where the plan runs.
+.build/

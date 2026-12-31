@@ -1,0 +1,17 @@
+source
+| extend finding = detail
+| project
+    TimeGenerated = coalesce(todatetime(finding.updatedAt), now()),
+    TimeCreated = todatetime(finding.createdAt),
+    Id = tostring(finding.id),
+    Arn = tostring(finding.arn),
+    AccountId = tostring(finding.accountId),
+    Region = tostring(finding.region),
+    Partition = tostring(finding.partition),
+    SchemaVersion = tostring(finding.schemaVersion),
+    ActivityType = tostring(finding.type),
+    Title = tostring(finding.title),
+    Description = tostring(finding.description),
+    Severity = toint(finding.severity),
+    ResourceDetails = finding.resource,
+    ServiceDetails = finding.service
