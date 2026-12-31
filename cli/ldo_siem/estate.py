@@ -16,7 +16,7 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 STACKS = REPOSITORY / "stacks"
 
 # What the stacks call things when nobody says otherwise.
-DEFAULTS = {"short": "sym", "loc": "uks"}
+DEFAULTS = {"short": "sym", "loc": "uks", "aws_loc": "euw2", "aws_region": "eu-west-2"}
 
 LOGS = "https://api.loganalytics.io"
 
@@ -106,6 +106,13 @@ class Names:
         self.events_rule = f"dcr-{stem}-004"
 
         self.observability_group = f"rg-{stem}-005"
+
+        # What 07-aws-to-sentinel builds, in Azure and then in AWS, whose names hold AWS's Region.
+        self.aws_group = f"rg-{stem}-007"
+        self.aws_region = setting(workspace, "aws_region")
+        aws_stem = f"{self.short}-{setting(workspace, 'aws_loc')}-{workspace}"
+        self.aws_queue = f"sqs-{aws_stem}-cloudtrail"
+        self.aws_function = f"lambda-{aws_stem}-push-to-sentinel"
         self._stem = stem
 
     def storage(self, subscription_id):

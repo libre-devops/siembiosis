@@ -13,6 +13,8 @@ from ldo_siem import certificate, estate, server, stacks
 OLD, NEW, NEWER = support.OLD, support.NEW, support.NEWER
 
 FOLDERS = ("01-platform", "02-splunk", "03-to-splunk", "04-to-sentinel", "05-observability", "06-splunk-addons")
+# What a run of all is given where AWS is not a source: each stack by name, since all would take AWS's too.
+EVERY = ",".join(FOLDERS)
 HERE = "203.0.113.7"
 
 
@@ -71,8 +73,9 @@ class Stacks(support.Estate):
         self.ldo_siem("set", "test_server_enabled", "true")
         listed = self.ldo_siem("stacks").splitlines()
         self.assertEqual(listed[0], "01-platform  (ldo-siem apply platform)")
-        self.assertEqual(listed[-1], "06-splunk-addons  (ldo-siem apply splunk-addons)")
-        self.assertEqual(len(listed), len(FOLDERS))
+        self.assertEqual(listed[-2], "06-splunk-addons  (ldo-siem apply splunk-addons)")
+        self.assertEqual(listed[-1], "07-aws-to-sentinel  (left out: aws_method is not set)")
+        self.assertEqual(len(listed), len(FOLDERS) + 1)
 
     def test_the_test_server_is_left_out_unless_it_is_asked_for(self):
         listed = self.ldo_siem("stacks").splitlines()
@@ -145,7 +148,7 @@ class Stacks(support.Estate):
         self.ldo_siem("set", "sentinel_tables", '["AuditLogs"]')
         self.ldo_siem("set", "splunk_certificate", NEW)
         lines = self.ldo_siem("pipeline").splitlines()
-        self.assertEqual(lines[-1], 'SIEMBIOSIS_STACKS=["platform", "to-splunk", "observability"]')
+        self.assertEqual(lines[-2:], ['SIEMBIOSIS_STACKS=["platform", "to-splunk", "observability"]', "SIEMBIOSIS_AWS=false"])
         # A certificate runs over several lines, between a fence nothing else on the page repeats.
         opened = next(at for at, line in enumerate(lines) if line.startswith("TF_VAR_splunk_certificate<<"))
         fence = lines[opened].partition("<<")[2]
@@ -153,14 +156,14 @@ class Stacks(support.Estate):
         self.assertEqual("\n".join(lines[opened + 1 : closed]), NEW)
         self.assertEqual(sum(line == fence for line in lines), 1)
         self.assertIn('["AuditLogs"]', lines)
-        self.assertEqual(self.ldo_siem("pipeline", "to-splunk").splitlines()[-1], 'SIEMBIOSIS_STACKS=["to-splunk"]')
+        self.assertEqual(self.ldo_siem("pipeline", "to-splunk").splitlines()[-2], 'SIEMBIOSIS_STACKS=["to-splunk"]')
         with self.assertRaisesRegex(SystemExit, "direction is pull, which leaves 04-to-sentinel out"):
             self.ldo_siem("pipeline", "to-sentinel")
 
     def test_a_pipeline_is_never_given_the_test_server(self):
         self.ldo_siem("set", "test_server_enabled", "true")
         self.assertEqual(
-            self.ldo_siem("pipeline").splitlines()[-1],
+            self.ldo_siem("pipeline").splitlines()[-2],
             'SIEMBIOSIS_STACKS=["platform", "to-splunk", "to-sentinel", "observability"]',
         )
         for stack in ("splunk", "06-splunk-addons"):
@@ -295,7 +298,7 @@ class Stacks(support.Estate):
         played = azure()
         self.ldo_siem("destroy", "to-splunk", azure=played)
         self.ldo_siem("destroy", azure=played)
-        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("destroy", "03-to-splunk"), ("destroy", "all")])
+        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("destroy", "03-to-splunk"), ("destroy", EVERY)])
 
     def test_the_list_says_which_stacks_the_direction_leaves_out(self):
         self.ldo_siem("set", "test_server_enabled", "true")
@@ -318,7 +321,7 @@ class Stacks(support.Estate):
         # The apply asked whether the server it changes was running, and the plan asked nothing.
         self.assertEqual([command[1:3] for command in played.asked], [["vm", "get-instance-view"]])
         self.ldo_siem("destroy", "all", azure=played)
-        self.assertEqual(ran(played), [("apply", "02-splunk"), ("plan", "all"), ("destroy", "all")])
+        self.assertEqual(ran(played), [("apply", "02-splunk"), ("plan", EVERY), ("destroy", EVERY)])
 
     def test_a_destroy_first_takes_the_test_server_off_the_rule_azure_would_not_delete(self):
         machine = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-sym-uks-dev-002/providers/Microsoft.Compute/virtualMachines/vm-app-sym-uks-dev-002"
@@ -386,7 +389,7 @@ class Stacks(support.Estate):
         self.ldo_siem("set", "test_server_enabled", "true")
         for played in (azure(), azure(more=((("vm", "get-instance-view"), support.Refuse("(ResourceNotFound) The Resource was not found.")),))):
             self.assertNotIn("Started", self.ldo_siem("destroy", azure=played))
-            self.assertEqual(ran(played), [("destroy", "all")])
+            self.assertEqual(ran(played), [("destroy", EVERY)])
 
     def test_a_destroy_first_stops_defenders_stream_to_the_hubs_it_takes(self):
         # Defender keeps a stream after its hub is deleted, and Terraform has no resource for it.
@@ -419,7 +422,7 @@ class Stacks(support.Estate):
         printed = self.ldo_siem("destroy", azure=played)
         self.assertIn("Defender's streams could not be looked at", printed)
         self.assertIn("`ldo-siem stream remove` stops one, as a Security Administrator", printed)
-        self.assertEqual(ran(played), [("destroy", "all")])
+        self.assertEqual(ran(played), [("destroy", EVERY)])
 
     def test_a_destroy_that_leaves_the_hubs_asks_defender_nothing(self):
         for arguments in (("destroy", "to-sentinel"), ("destroy", "platform"), ("apply", "to-splunk"), ("plan",)):
@@ -438,7 +441,7 @@ class Stacks(support.Estate):
         for on in ([], support.Refuse("(ResourceNotFound) The Resource was not found.")):
             played = azure(more=((("rest", "--method get", "dataCollectionRuleAssociations"), on),))
             self.assertNotIn("Took", self.ldo_siem("destroy", azure=played))
-            self.assertEqual(ran(played), [("destroy", "all")])
+            self.assertEqual(ran(played), [("destroy", EVERY)])
             self.assertEqual(self.kept()["azure_monitor_agent_enabled"], True)
 
     def test_sync_back_has_the_test_server_send_its_changes_once_everything_is_applied(self):

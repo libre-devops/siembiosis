@@ -34,6 +34,10 @@ outbound from Splunk's network, and each route authenticates with a managed iden
 support one. Each stack is small enough to read and is composed from the published Libre DevOps
 modules.
 
+AWS is the second source, and shows both methods a source can use. With pull, Microsoft Sentinel
+fetches CloudTrail's log files from a bucket. With push, a function in AWS sends GuardDuty's findings
+as they are raised. Neither stores a secret in the other cloud.
+
 ---
 
 ## Quick start
@@ -78,6 +82,10 @@ export TFSTATE_RESOURCE_GROUP=<resource group> TFSTATE_STORAGE_ACCOUNT=<account>
 ./ldo-siem destroy all
 ```
 
+To add AWS as a source, sign in to AWS as well and run `./ldo-siem set aws_method both` before the
+apply. [07-aws-to-sentinel](stacks/07-aws-to-sentinel/README.md#prerequisites) lists what the account
+needs.
+
 Commands run in the `dev` workspace by default. To use another, name it, as in
 `./ldo-siem --workspace tst apply all`, or set `TF_WORKSPACE`.
 
@@ -103,7 +111,16 @@ data to Splunk.
 | 4 | Raw Defender events, to Splunk | Defender XDR streams its advanced hunting tables to an Event Hub, and the Splunk Add-on for Microsoft Security reads it |
 | 5 | Defender and Sentinel incidents, to Splunk | The same add-on polls Microsoft Graph. Microsoft Sentinel's incidents are included once the workspace is connected to the Defender portal |
 
-Microsoft Sentinel alone is sufficient for four of the five routes. It needs no Microsoft 365 E5
+AWS has two routes, both into Microsoft Sentinel, and one for each method a source can use:
+
+| Method | Route | How it works |
+| --- | --- | --- |
+| Pull | CloudTrail events, into Sentinel | A trail writes log files to a bucket, the bucket tells a queue of each one, and Microsoft Sentinel's own connector reads the queue and fetches the file into `AWSCloudTrail` |
+| Push | GuardDuty findings, into Sentinel | An EventBridge rule hands each finding to a function, which signs in to Microsoft with a token AWS issues for it and posts the finding to a data collection rule, which writes `AWSGuardDuty` |
+
+![Two routes from AWS into Microsoft Sentinel. Pull: CloudTrail writes log files to an S3 bucket, the bucket notifies an SQS queue, and Microsoft Sentinel's connector reads the queue and fetches each file into the table AWSCloudTrail, signing in to AWS as a role through Microsoft's identity provider. Push: GuardDuty puts a finding on EventBridge, a rule invokes a Lambda function, and the function exchanges a token from AWS for one from Microsoft Entra ID and posts the finding to a data collection rule, which writes the table AWSGuardDuty.](docs/diagrams/export/siembiosis-AWS.svg)
+
+Microsoft Sentinel alone is sufficient for four of Splunk's five routes. It needs no Microsoft 365 E5
 licence, and Microsoft Graph returns its incidents once the workspace is connected to the Defender
 portal. Raw Defender events are the one route that requires a Defender product.
 
@@ -115,6 +132,7 @@ portal. Raw Defender events are the one route that requires a Defender product.
 | [04-to-sentinel](stacks/04-to-sentinel/README.md) | The routes to Microsoft Sentinel, the steps for the Splunk team, and two-way synchronisation |
 | [05-observability](stacks/05-observability/README.md) | The alerts on each route, and what each one detects |
 | [02-splunk](stacks/02-splunk/README.md) and [06-splunk-addons](stacks/06-splunk-addons/README.md) | The optional test server, and how its add-ons are configured without a manual step |
+| [07-aws-to-sentinel](stacks/07-aws-to-sentinel/README.md) | AWS as a source: the pull route and the push route, what each needs in AWS, and how to prove them |
 | [policies](policies/README.md) | The Terraform policies that define the boundaries between Microsoft's cloud and Splunk |
 
 ## Deployment modes
@@ -190,6 +208,7 @@ network with no public endpoints.
 | [04-to-sentinel](stacks/04-to-sentinel/README.md) | The Logic Apps, the analytics rules and the data collection rule: Splunk's alerts and events, to Microsoft Sentinel |
 | [05-observability](stacks/05-observability/README.md) | Azure Monitor alerts that email you when a route stops carrying data, or Splunk's certificate is about to expire |
 | [06-splunk-addons](stacks/06-splunk-addons/README.md) | The add-ons on the test server, configured through a Bastion that exists only while the apply runs. Omit it when you have your own Splunk |
+| [07-aws-to-sentinel](stacks/07-aws-to-sentinel/README.md) | AWS as a source, in AWS and in Azure: a trail, a bucket and a queue that Microsoft Sentinel's connector reads, and a rule and a function that send GuardDuty's findings. Excluded until `aws_method` is set |
 
 Each stack is a Terraform root configuration with its own state. The stacks are applied in numerical
 order, and the environment is the Terraform workspace. A stack looks up another stack's resources by
@@ -197,24 +216,25 @@ name, so no id or address is copied from one to the next: keep `short`, `loc` an
 in each. Every resource name follows the
 [Libre DevOps naming convention](https://libredevops.org/docs/documents/azure-naming-convention/).
 
-![Six stacks in deployment order: 01-platform, 02-splunk, 03-to-splunk, 04-to-sentinel, 05-observability and 06-splunk-addons. The direction setting selects among them: pull excludes 04-to-sentinel, push excludes 03-to-splunk and 06-splunk-addons, and both deploys every stack. Incident synchronisation runs from Sentinel to Splunk, and from Splunk to Sentinel as an option.](docs/diagrams/export/siembiosis-Stacks.svg)
+![Seven stacks in deployment order: 01-platform, 02-splunk, 03-to-splunk, 04-to-sentinel, 05-observability, 06-splunk-addons and 07-aws-to-sentinel. The direction setting selects among Splunk's: pull excludes 04-to-sentinel, push excludes 03-to-splunk and 06-splunk-addons, and both deploys every stack. 07-aws-to-sentinel is excluded until aws_method is set. Incident synchronisation runs from Sentinel to Splunk, and from Splunk to Sentinel as an option.](docs/diagrams/export/siembiosis-Stacks.svg)
 
 ## The ldo-siem command
 
 `ldo-siem`, at the top of the repository, deploys and operates an estate. It needs Python 3 and the
-Azure CLI, and installs nothing. It locates each resource by name, as the stacks do, so it never reads
+Azure CLI, and the AWS CLI where AWS is a source, and installs nothing. It locates each resource by name, as the stacks do, so it never reads
 Terraform's state. Each stack's README describes when a command is needed, and
 `./ldo-siem <command> --help` lists its options.
 
 | Command | What it does |
 | --- | --- |
 | `./ldo-siem set`, `unset`, `settings` | Stores a setting for the environment, removes one, or lists them |
-| `./ldo-siem stacks` | Lists the stacks in deployment order, and the ones the `direction` excludes |
+| `./ldo-siem stacks` | Lists the stacks in deployment order, and the ones the settings exclude |
 | `./ldo-siem plan`, `apply`, `destroy` | Runs Terraform over one stack, or over every stack the `direction` includes in order, with the stored settings. With the test server, `apply all` also uploads Splunk's files, registers the server's certificate, and finishes by configuring Splunk's add-ons |
 | `./ldo-siem status` | Reports whether each route is still carrying data, with the evidence. It exits with 1 when a route needs attention, so it can run on a schedule |
 | `./ldo-siem prove alerts`, `prove events` | Sends a marked alert or event from Splunk through its route, and waits for it in Microsoft Sentinel |
 | `./ldo-siem prove all` | With the test server: sends an event and an alert, waits for the incident, and finds the incident in Splunk, delivered by both add-ons. It exits with 1 unless every route carried the mark |
 | `./ldo-siem prove sync` | With the test server: raises an incident in Sentinel, closes it there, and finds each state in Splunk's lookup. With `sync_back`, it then requests a change in Splunk and finds it in Sentinel, and confirms that Sentinel's change stands when the two conflict |
+| `./ldo-siem prove aws` | With `aws_method` set and the AWS CLI signed in: makes a marked call that CloudTrail records and finds it in `AWSCloudTrail`, and invokes the function with a marked finding and finds it in `AWSGuardDuty` |
 | `./ldo-siem certificate rotate`, `retire`, `list` | Replaces the certificate Splunk authenticates with, without an interruption |
 | `./ldo-siem webhook show`, `rotate` | Prints the address Splunk posts its alerts to, or issues a new one and invalidates the old one. `--for incidents` selects the address that `sync_back` deploys |
 | `./ldo-siem stream show`, `set`, `remove` | Enables or disables Defender's stream of raw events |
@@ -238,8 +258,10 @@ Run one plan, apply or destroy at a time on a machine, including `certificate ro
 which both apply. Each run opens the state account's firewall to the machine's address and closes it
 when the run ends, so the first of two concurrent runs to finish would lock the second out.
 
-`./ldo-siem apply all` deploys every stack in order and excludes the test server unless
-`test_server_enabled` is set. A single stack is applied by name, as in `./ldo-siem apply platform`, and
+`./ldo-siem apply all` deploys every stack in order. It excludes the test server unless
+`test_server_enabled` is set, and AWS's stack unless `aws_method` is set. That stack builds in AWS as
+well, so a run that includes it needs a sign-in to AWS (`aws login`, or `AWS_PROFILE`) and stops before
+it plans anything without one. A single stack is applied by name, as in `./ldo-siem apply platform`, and
 `./ldo-siem plan` shows the changes first.
 
 ## Deploying from GitHub
@@ -258,6 +280,14 @@ applies when you tick the box. It runs only when someone starts it.
   deployed from, so an apply from the other place changes those tags and nothing else.
 - It never deploys the test server. Splunk's files are in no repository, so the test server is built
   from a workstation.
+- With `aws_method` in the settings it deploys [07-aws-to-sentinel](stacks/07-aws-to-sentinel/README.md)
+  too, and signs in to AWS as a role, with OpenID Connect and no key. That needs the secret
+  `AWS_ROLE_ARN`, for a role whose trust admits this repository, and the variable `AWS_REGION`. The
+  account's id is hidden in the log.
+
+The [Prove AWS](.github/workflows/prove-aws.yml) workflow tests AWS as a source from end to end in an
+environment of its own. One run applies the platform and AWS's stack, runs `./ldo-siem prove aws`,
+destroys both whatever happened, and fails if anything it built is still there.
 
 ## Checks
 
@@ -291,6 +321,7 @@ SVG with the diagram embedded. GitHub renders the SVG, and draw.io can still ope
 | [Routes](docs/diagrams/export/siembiosis-Routes.svg) | The five routes, and the resources each one passes through |
 | [Connections](docs/diagrams/export/siembiosis-Connections.svg) | Which side opens each connection, on which port, and that none is inbound to Splunk's network |
 | [Sync](docs/diagrams/export/siembiosis-Sync.svg) | Incident synchronisation from Sentinel to Splunk, and the optional return path |
+| [AWS](docs/diagrams/export/siembiosis-AWS.svg) | The two routes from AWS, and how each signs in to the other cloud without a secret |
 | [Stacks](docs/diagrams/export/siembiosis-Stacks.svg) | The stacks in deployment order, and the stacks each `direction` deploys |
 | [Test server](docs/diagrams/export/siembiosis-Test-server.svg) | How one apply builds the test server and configures its add-ons |
 
@@ -303,12 +334,13 @@ stacks/03-to-splunk/       the app registration, the Event Hubs and the data exp
 stacks/04-to-sentinel/     the Logic Apps, the analytics rules and the data collection rule for events
 stacks/05-observability/   the Azure Monitor alerts on each route
 stacks/06-splunk-addons/   Splunk's add-ons on the test server, configured through a temporary Bastion
+stacks/07-aws-to-sentinel/ AWS as a source: CloudTrail by pull and GuardDuty by push, in AWS and in Azure
 cli/ldo_siem/              the ldo-siem command
 policies/                  the Terraform policies that define the boundaries between Microsoft's cloud and Splunk
 docs/                      the design, and the diagrams
-scripts/                   the deploy script, the link check and the Vector check
+scripts/                   the deploy script, the link check, the Vector check and the check after an AWS proof
 tests/                     tests for the command, the scripts, the policies and the Vector configuration
-.github/workflows/         CI, CodeQL, dependency review, Scorecard and the manual deploy
+.github/workflows/         CI, CodeQL, dependency review, Scorecard, the manual deploy and the AWS proof
 justfile                   the checks and the deploy, as just recipes
 ldo-siem                   the entry point of the command
 ```

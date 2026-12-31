@@ -2,7 +2,8 @@
 
 SIEMbiosis brings other SIEMs and log sources into Microsoft Sentinel. Microsoft Sentinel is the
 destination: a source's data reaches the workspace over a route that Terraform deploys, and nothing
-flows back to the source.
+flows back to the source. A source is either pulled, when Microsoft Sentinel fetches its data, or it
+pushes, when the source sends it. [AWS](#aws-to-sentinel) has a route of each kind.
 
 Splunk is the first source, and the one exception to that direction. Splunk is ubiquitous, and an
 organisation that adopts Microsoft Sentinel usually keeps Splunk in service beside it, so Microsoft's
@@ -59,6 +60,55 @@ files, so there the events must pass through a heavy forwarder of your own.
 
 [04-to-sentinel](../stacks/04-to-sentinel/README.md) deploys these two routes.
 
+## AWS to Sentinel
+
+AWS is the second source, and its two routes show the two methods any source can use. Both end in a
+table that Microsoft Sentinel's own content for AWS already reads, so nothing downstream depends on the
+method. [07-aws-to-sentinel](../stacks/07-aws-to-sentinel/README.md) deploys both, in AWS and in Azure.
+
+![Two routes from AWS into Microsoft Sentinel. Pull: CloudTrail writes log files to an S3 bucket, the bucket notifies an SQS queue, and Microsoft Sentinel's connector reads the queue and fetches each file into the table AWSCloudTrail, signing in to AWS as a role through Microsoft's identity provider. Push: GuardDuty puts a finding on EventBridge, a rule invokes a Lambda function, and the function exchanges a token from AWS for one from Microsoft Entra ID and posts the finding to a data collection rule, which writes the table AWSGuardDuty.](diagrams/export/siembiosis-AWS.svg)
+
+| | Pull | Push |
+| --- | --- | --- |
+| Who opens the connection | Microsoft Sentinel, to AWS | AWS, to Azure |
+| What runs in AWS | Nothing: a trail, a bucket and a queue | A rule and a function |
+| What it suits | Logs that AWS writes to a bucket as files, in volume: CloudTrail, VPC flow logs, CloudWatch logs | Events that AWS raises one at a time and that matter at once: findings and state changes |
+| Delay | The minutes AWS takes to write a file, then the connector's next read | The time the function takes to run |
+| Who shapes the data | Microsoft Sentinel's connector, for the log types it supports | The data collection rule's KQL, for any event |
+| What can be lost | Nothing while the queue holds its messages, for up to 14 days | Nothing while the failed-events queue holds what the function could not deliver, for up to 14 days |
+
+### Pull: CloudTrail events
+
+A trail writes the account's management events to a bucket as compressed files. The bucket sends a
+message to a queue for each file. Microsoft Sentinel's
+[Amazon Web Services S3 connector](https://learn.microsoft.com/en-us/azure/sentinel/connect-aws) reads
+the queue, fetches the file and writes its events to `AWSCloudTrail`.
+
+Microsoft Sentinel holds no AWS key. It presents a token from Microsoft's identity provider, and AWS
+hands it a role that can read the one queue and fetch the one bucket's files. The role's trust admits
+only that provider, only Sentinel's audience, and only a session named after this workspace, so another
+tenant's Sentinel cannot use it.
+
+### Push: GuardDuty findings
+
+An EventBridge rule selects GuardDuty's findings and invokes a function for each. The function posts
+the event unchanged to the Logs Ingestion API, and the data collection rule's KQL shapes the finding
+into `AWSGuardDuty`. This is the principle the Splunk routes follow: the component that transports the
+data shapes nothing.
+
+The function holds no Azure secret. AWS issues it a short-lived
+[web identity token](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_outbound.html)
+that names the role it runs as. Microsoft Entra ID
+[exchanges](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation) that
+token for one as a managed identity, which trusts this account's issuer and this one role, and whose
+only permission is to send rows to the one rule. Giving out such tokens is a setting of the whole AWS
+account, so the stack reads the setting and does not change it.
+
+GuardDuty findings also reach `AWSGuardDuty` by pull, through the same connector, when GuardDuty exports
+them to a bucket. Pull needs a key in AWS Key Management Service for that export, and repeats of a
+finding arrive every six hours. Push is used here because a finding is one event that matters when it
+is raised.
+
 ## Microsoft to Splunk
 
 Splunk is the one source that also receives Microsoft's data. Splunk pulls each of the three routes with
@@ -109,6 +159,8 @@ needs outbound access over TLS and no inbound access.
 | --- | --- | --- | --- | --- | --- |
 | Splunk alerts to Sentinel | Push | Splunk, as each alert fires | The Logic App's signed address | 443 | The signature in the address, from the addresses you list |
 | Splunk events to Sentinel | Push | The agent on Splunk's server | The data collection endpoint | 443 | The server's managed identity, or with Vector the app registration's certificate |
+| AWS CloudTrail events to Sentinel | Pull | Microsoft Sentinel's connector, on a timer | The queue and the bucket in AWS | 443 | A role in AWS, handed to a token from Microsoft's identity provider for a session named after the workspace |
+| AWS GuardDuty findings to Sentinel | Push | The function in AWS, as each finding is raised | The data collection endpoint | 443 | A managed identity, by a token AWS issues for the function's role |
 | Incident changes to Sentinel, with `sync_back` | Push | Splunk, every five minutes while a change is due | A second Logic App's signed address | 443 | The signature in the address, from the addresses you list |
 | Sentinel tables to Splunk | Pull | Splunk's add-on, as a held connection | The Event Hub the export rule writes to | 443 or 5671, by the input's Transport Type | The app registration's certificate, with `Azure Event Hubs Data Receiver` |
 | Raw Defender events to Splunk | Pull | Splunk's add-on, as a held connection | The Event Hub Defender writes to | 5671, or 443 through a proxy | The same certificate and role |
@@ -389,6 +441,9 @@ The following configurations have not been validated:
 - The Splunk app for incidents on an index other than `main`.
 - `sync_back` requested by a Splunk role other than an administrator, or through the webhook allow list
   that Splunk Cloud Platform enforces.
+
+- Either AWS route against a live AWS account. Both are planned and tested with both clouds mocked.
+- GuardDuty's own findings through the EventBridge rule, which needs GuardDuty enabled in the account.
 
 Each stack's README lists the limitations of what it deploys.
 

@@ -1,0 +1,169 @@
+name: Prove AWS
+
+# Builds AWS as a source in an environment of its own, sends something marked through each route, and
+# destroys what it built, all in one run: Actions, Prove AWS, Run workflow. It runs when someone asks
+# for it by hand and at no other time.
+#
+# It applies 01-platform and 07-aws-to-sentinel to the workspace named, which is aws unless you say, so
+# no environment anybody uses is touched. `ldo-siem prove aws` then makes a marked call that CloudTrail
+# records and waits for it in AWSCloudTrail, and hands the function a marked finding and waits for it
+# in AWSGuardDuty. Whatever happens before it, the destroy runs, and the last step fails the run if
+# anything it built is still there.
+#
+# The push route needs the AWS account to give out web identity tokens, which is one setting for the
+# whole account. Where it is off, the run switches it on for as long as it lasts, and off again at the
+# end. Where it was on already, it is left on.
+#
+# It signs in to both clouds with OpenID Connect and keeps no secret of either. It needs what Deploy
+# needs: the variables AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID and AWS_REGION, and the
+# secrets TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT, TFSTATE_BLOB_CONTAINER and AWS_ROLE_ARN.
+# The run's log shows the plans, with every name in them. The AWS account's id is hidden.
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace:
+        description: The environment to build and destroy, which is the Terraform workspace. Not one in use.
+        type: string
+        default: aws
+      method:
+        description: Which routes to build and prove.
+        type: choice
+        options: [both, pull, push]
+        default: both
+
+permissions: {}
+
+# One run at a time for an environment: two would build the same names.
+concurrency:
+  group: deploy-${{ inputs.workspace }}
+  cancel-in-progress: false
+
+env:
+  WORKSPACE: ${{ inputs.workspace }}
+  # Terraform and ldo-siem both read the method from here.
+  TF_VAR_aws_method: ${{ inputs.method }}
+  STACKS: '["platform","aws-to-sentinel"]'
+
+jobs:
+  prove:
+    name: Build, prove and destroy (${{ inputs.workspace }}, ${{ inputs.method }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the version of Terraform the stacks are checked with
+        run: echo "TERRAFORM_VERSION=$(tr -d '[:space:]' < .terraform-version)" >> "$GITHUB_ENV"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: siembiosis-prove
+          mask-aws-account-id: true
+
+      # What is remembered is whether this run switched it on, so that the end puts it back.
+      - name: Have the AWS account give out web identity tokens, for the run
+        if: inputs.method != 'pull'
+        run: |
+          if aws iam get-outbound-web-identity-federation-info > /dev/null 2>&1; then
+            echo "The account gives out web identity tokens already. It is left as it is."
+          else
+            aws iam enable-outbound-web-identity-federation > /dev/null
+            echo "TOKENS_SWITCHED_ON=true" >> "$GITHUB_ENV"
+            echo "Switched on for this run. The last steps switch it off again."
+          fi
+
+      - name: Build
+        uses: libre-devops/terraform-azure@ff5486222197655c028c9398ac763d4ae592d8ca # v1.1.0
+        with:
+          terraform-code-location: stacks
+          terraform-stack-to-run-json: ${{ env.STACKS }}
+          terraform-workspace: ${{ inputs.workspace }}
+          install-tenv-terraform: false
+          terraform-init-create-backend-state-file-prefix: siembiosis
+          tflint-config-file: ${{ github.workspace }}/.tflint.hcl
+          run-terraform-plan: true
+          run-terraform-apply: true
+          arm-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          arm-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          arm-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          firewall-storage-account-name: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+          firewall-storage-resource-group: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+          firewall-propagation-seconds: 75
+          terraform-init-extra-args-json: '["-reconfigure","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'
+
+      # Each sign-in lasts an hour at most, and the build may have used much of it. The proof asks the
+      # workspace for the first time, which takes a sign-in that is still fresh.
+      - name: Sign in to Azure again, for the proof
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign in to AWS again, for the proof
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: siembiosis-prove
+          mask-aws-account-id: true
+
+      - name: Prove each route
+        run: ./ldo-siem --workspace "$WORKSPACE" prove aws
+
+      - name: Sign in to AWS again, for the destroy
+        if: always()
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: siembiosis-prove
+          mask-aws-account-id: true
+
+      # Whatever happened above. The action takes the stacks in reverse for a destroy.
+      - name: Destroy
+        if: always()
+        uses: libre-devops/terraform-azure@ff5486222197655c028c9398ac763d4ae592d8ca # v1.1.0
+        with:
+          terraform-code-location: stacks
+          terraform-stack-to-run-json: ${{ env.STACKS }}
+          terraform-workspace: ${{ inputs.workspace }}
+          install-tenv-terraform: false
+          terraform-init-create-backend-state-file-prefix: siembiosis
+          run-terraform-plan: false
+          run-terraform-plan-destroy: true
+          run-terraform-destroy: true
+          arm-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          arm-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          arm-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          firewall-storage-account-name: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+          firewall-storage-resource-group: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+          firewall-propagation-seconds: 75
+          terraform-init-extra-args-json: '["-reconfigure","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'
+
+      - name: Stop the AWS account giving out web identity tokens, where this run started it
+        if: always() && env.TOKENS_SWITCHED_ON == 'true'
+        run: |
+          aws iam disable-outbound-web-identity-federation > /dev/null
+          echo "Switched off again, as it was before the run."
+
+      # A destroy that says it is done is believed only once nothing can be found. Each thing is asked
+      # for by the name the stacks give it, and nothing AWS or Azure answers is printed. Where this run
+      # had the account start giving out web identity tokens, the account still doing so fails it too.
+      - name: Check that nothing is left
+        if: always()
+        run: scripts/check_aws_proof_gone.sh "$WORKSPACE"

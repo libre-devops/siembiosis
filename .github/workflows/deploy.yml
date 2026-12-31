@@ -17,6 +17,10 @@ name: Deploy
 # It signs in to Azure as the pipeline's identity, with OpenID Connect and no secret. It needs the
 # variables AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID for that identity, and the
 # secrets TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT and TFSTATE_BLOB_CONTAINER for the state.
+#
+# Where the settings have aws_method, 07-aws-to-sentinel is among the stacks, and the run signs in to
+# AWS as well: as a role, with OpenID Connect and no key. That needs the secret AWS_ROLE_ARN, a role
+# whose trust lets this repository in, and the variable AWS_REGION.
 
 on:
   workflow_dispatch:
@@ -74,6 +78,16 @@ jobs:
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
+
+      # Only for AWS's stack. The account's id is hidden wherever the log would show it.
+      - name: Sign in to AWS
+        if: env.SIEMBIOSIS_AWS == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: siembiosis-deploy
+          mask-aws-account-id: true
 
       - name: Plan, and apply when asked to
         uses: libre-devops/terraform-azure@ff5486222197655c028c9398ac763d4ae592d8ca # v1.1.0

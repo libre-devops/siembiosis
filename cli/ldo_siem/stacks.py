@@ -21,6 +21,15 @@ stacks it needs:
 A stack that is left out is not planned or applied by name either. Destroy takes whatever it is asked
 for, since a stack built under another direction may still be there.
 
+AWS is a source only where a method is set, and 07-aws-to-sentinel is left out until then:
+
+    ldo-siem set aws_method both   pull, push or both
+    ldo-siem unset aws_method      AWS is left out again
+
+That stack builds in AWS as well as in Azure, so a run that takes it stops, before anything is planned,
+on a machine that is not signed in to AWS. A destroy of all takes it where a method is set. Where the
+method was taken away with the stack still built, `ldo-siem destroy aws-to-sentinel` removes it by name.
+
 Where 02-splunk's server is in use, `apply all` stops once between the stacks: when the server is built
 it asks it for its certificate and keeps that, so the stacks after it give it to Microsoft and set
 Splunk's add-ons up with it. A server that is built again makes a new certificate, and this is what
@@ -38,7 +47,7 @@ import json
 import secrets
 import shutil
 
-from ldo_siem import certificate, estate, server, stream, terraform
+from ldo_siem import aws, certificate, estate, server, stream, terraform
 
 # The stack that builds the test server, the two that use it, and the one that sets its add-ons up.
 SERVER, TO_SPLUNK, TO_SENTINEL, ADDONS = "02-splunk", "03-to-splunk", "04-to-sentinel", "06-splunk-addons"
@@ -69,7 +78,7 @@ def changes_server(workspace, operation, stack):
         return False
     folder = terraform.named(stack)
     if operation == "destroy":
-        folders = terraform.built() if folder == "all" else [folder]
+        folders = terraform.destroyed(workspace, stack)
     else:
         folders = terraform.chosen(workspace, stack)
     return any(one in folders for one in terraform.SERVER_STACKS) or (TO_SENTINEL in folders and terraform.with_server(workspace))
@@ -77,6 +86,8 @@ def changes_server(workspace, operation, stack):
 
 def operate(workspace, operation, stack="all"):
     """One Terraform operation over a stack or all of them. What it returns is how the run ended."""
+    if terraform.AWS in (terraform.destroyed(workspace, stack) if operation == "destroy" else terraform.chosen(workspace, stack)):
+        aws.ready(terraform.AWS)
     if changes_server(workspace, operation, stack):
         # A destroy of everything, or of the server's own stack, leaves no server to charge for.
         say(server.wake(workspace, stays=not (operation == "destroy" and terraform.named(stack) in ("all", SERVER))))
@@ -139,7 +150,7 @@ def apply_with_the_server(workspace):
     ended = rest_of(workspace, folders[after:], waits)
     if not ended and TO_SENTINEL in folders:
         say(sync_back_followed(workspace, sent))
-    if not ended and len(folders) == len(terraform.built()):
+    if not ended and folders == terraform.offered(workspace):
         say("Everything is applied. `ldo-siem prove all` sends something through every route and says whether it arrived.")
     return ended
 
@@ -163,7 +174,8 @@ def for_pipeline(workspace, stack="all"):
     it from the environment, and the stacks to run, in order, as JSON, named as the action names them.
 
     The test server is never among them. Its files are Splunk's, which are in no repository, so it is
-    set up from a workstation, where `ldo-siem apply all` has them.
+    set up from a workstation, where `ldo-siem apply all` has them. SIEMBIOSIS_AWS says whether AWS's
+    stack is among them, so that the run signs in to AWS only then.
     """
     if terraform.named(stack) in terraform.SERVER_STACKS:
         raise SystemExit(f"{terraform.named(stack)} is the test server's, which a pipeline does not set up. `ldo-siem apply all` does, from a workstation that has Splunk's files.")
@@ -177,6 +189,8 @@ def for_pipeline(workspace, stack="all"):
         lines.append(f"TF_VAR_{name}<<{fence}\n{estate.as_environment(value)}\n{fence}")
     # The action knows a stack by its folder's name without the number, and runs them in the order given.
     lines.append(f"SIEMBIOSIS_STACKS={json.dumps([folder.partition('-')[2] for folder in folders])}")
+    # Whether the run has to sign in to AWS as well, which it does only for AWS's stack.
+    lines.append(f"SIEMBIOSIS_AWS={'true' if terraform.AWS in folders else 'false'}")
     return "\n".join(lines)
 
 
