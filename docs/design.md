@@ -304,6 +304,8 @@ Microsoft service requires it.
 | Sentinel tables to Splunk | Data export cannot reach a hub with public access disabled | The same exception covers Azure Monitor. Splunk reads both hubs through a private endpoint |
 | Splunk alerts to Sentinel | Splunk must resolve and reach the Logic App's private address | A private endpoint over VPN or ExpressRoute, with its DNS zone forwarded from on-premises |
 | Splunk events to Sentinel | The agent needs outbound access to Azure | HTTPS through your proxy. [Azure Arc gateway](https://learn.microsoft.com/en-us/azure/azure-arc/servers/arc-gateway) reduces Arc's list to seven addresses, and Azure Monitor Agent adds the workspace's own |
+| AWS CloudTrail events to Sentinel | Microsoft Sentinel's connector reads the queue and the bucket from Microsoft's network, and [its documentation](https://learn.microsoft.com/en-us/azure/sentinel/connect-aws) offers no private path and no address range to admit | The role is the control. It admits Microsoft's identity provider for this workspace's session and nobody else, and it can read one queue and fetch one bucket's files |
+| AWS GuardDuty findings to Sentinel | The function must reach the data collection endpoint, and Microsoft Entra ID is a public endpoint | Run the function in a VPC, with the endpoint in an Azure Monitor private link scope, reached over a VPN or a private circuit between the two clouds. The function requests its token from Microsoft Entra ID through the VPC's NAT gateway |
 
 The workspace and the data collection endpoint stay on public endpoints, with Microsoft Entra ID
 authentication. An Azure Monitor private link scope would close them, but its DNS zones then resolve
@@ -441,9 +443,9 @@ The following configurations have not been validated:
 - The Splunk app for incidents on an index other than `main`.
 - `sync_back` requested by a Splunk role other than an administrator, or through the webhook allow list
   that Splunk Cloud Platform enforces.
-
 - Either AWS route against a live AWS account. Both are planned and tested with both clouds mocked.
 - GuardDuty's own findings through the EventBridge rule, which needs GuardDuty enabled in the account.
+- The AWS function in a VPC, sending through an Azure Monitor private link scope.
 
 Each stack's README lists the limitations of what it deploys.
 
