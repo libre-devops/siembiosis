@@ -1,6 +1,6 @@
 # Policies
 
-The policies in this folder define the boundaries between the two platforms as rules for a Terraform
+The policies in this folder define the boundaries between Microsoft's cloud and Splunk as rules for a Terraform
 plan. They are written as [Terraform policy](https://developer.hashicorp.com/terraform/policy), and HCP
 Terraform or Terraform Enterprise evaluates them against a plan
 ([Where the policies run](#where-the-policies-run)). The design's

@@ -1,48 +1,27 @@
 # Design
 
-SIEMbiosis connects Microsoft Sentinel and Microsoft Defender XDR to Splunk over five routes, three to
-Splunk and two to Microsoft Sentinel, and keeps the state of each incident synchronised. Three
-principles shaped every route:
+SIEMbiosis brings other SIEMs and log sources into Microsoft Sentinel. Microsoft Sentinel is the
+destination: a source's data reaches the workspace over a route that Terraform deploys, and nothing
+flows back to the source.
 
-- **Minimal work for the Splunk team.** They install two of Splunk's own add-ons and one small app, add
-  a webhook to the alerts they select, and list the sourcetypes to send. They transform nothing.
+Splunk is the first source, and the one exception to that direction. Splunk is ubiquitous, and an
+organisation that adopts Microsoft Sentinel usually keeps Splunk in service beside it, so Microsoft's
+incidents and events are carried to Splunk as well, and the state of each incident is kept synchronised.
+Splunk has five routes, two into Microsoft Sentinel and three to Splunk. Three principles shaped every
+route:
+
+- **Minimal work for the source's team.** The Splunk team installs two of Splunk's own add-ons and one
+  small app, adds a webhook to the alerts they select, and lists the sourcetypes to send. They transform
+  nothing.
 - **Data is shaped in one place.** That place is the data collection rule's
   [KQL transformation](https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/data-collection-transformations),
   in Terraform. Every other component only transports the data.
 - **A managed identity where the products support one**, then a certificate, then a client secret.
 
-![Five routes. Three go from Microsoft to Splunk: incidents through Microsoft Graph, raw Defender events through an Event Hub, and Sentinel tables through a data export rule and Event Hubs. Two go from Splunk to Sentinel: alerts through a webhook and a Logic App, and events through files that an agent on the Splunk server reads.](diagrams/export/siembiosis-Routes.svg)
+![Five routes. Two go from Splunk into Microsoft Sentinel: alerts through a webhook and a Logic App, and events through files that an agent on the Splunk server reads. Three go from Microsoft to Splunk: Sentinel tables through a data export rule and Event Hubs, raw Defender events through an Event Hub, and incidents through Microsoft Graph.](diagrams/export/siembiosis-Routes.svg)
 
 The diagrams are the pages of [docs/diagrams/siembiosis.drawio](diagrams/siembiosis.drawio), and the
 [README](../README.md#diagrams) lists them.
-
-## Microsoft to Splunk
-
-### Incidents
-
-The [Splunk Add-on for Microsoft Security](https://splunkbase.splunk.com/app/6207) polls Microsoft Graph
-for Defender XDR incidents. Microsoft Sentinel's incidents are returned by the same API once the
-workspace is
-[connected to the Defender portal](https://learn.microsoft.com/en-us/graph/alertsv1-alertsv2-migration).
-The add-on authenticates as an app registration with the `SecurityIncident.Read.All` permission.
-
-### Raw Defender events
-
-Defender XDR's
-[streaming API](https://learn.microsoft.com/en-us/defender-xdr/streaming-api-event-hub) sends its
-advanced hunting tables to an Event Hub, and the same add-on reads it. The app registration holds the
-`Azure Event Hubs Data Receiver` role.
-
-### Sentinel tables
-
-A Log Analytics
-[data export rule](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-data-export) sends
-the tables you list to an Event Hub in the workspace's region. It exports data from the moment the rule
-is created, and nothing older. The
-[Splunk Add-on for Microsoft Cloud Services](https://splunkbase.splunk.com/app/3110) reads the hub, as
-the same app registration.
-
-[03-to-splunk](../stacks/03-to-splunk/README.md) deploys these three routes.
 
 ## Splunk to Sentinel
 
@@ -80,6 +59,37 @@ files, so there the events must pass through a heavy forwarder of your own.
 
 [04-to-sentinel](../stacks/04-to-sentinel/README.md) deploys these two routes.
 
+## Microsoft to Splunk
+
+Splunk is the one source that also receives Microsoft's data. Splunk pulls each of the three routes with
+one of its own add-ons, and both add-ons authenticate as the same app registration.
+
+### Sentinel tables
+
+A Log Analytics
+[data export rule](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-data-export) sends
+the tables you list to an Event Hub in the workspace's region. It exports data from the moment the rule
+is created, and nothing older. The
+[Splunk Add-on for Microsoft Cloud Services](https://splunkbase.splunk.com/app/3110) reads the hub. The
+app registration holds the `Azure Event Hubs Data Receiver` role.
+
+### Raw Defender events
+
+Defender XDR's
+[streaming API](https://learn.microsoft.com/en-us/defender-xdr/streaming-api-event-hub) sends its
+advanced hunting tables to an Event Hub of its own, and the
+[Splunk Add-on for Microsoft Security](https://splunkbase.splunk.com/app/6207) reads it, with the same
+role.
+
+### Incidents
+
+The Splunk Add-on for Microsoft Security also polls Microsoft Graph for Defender XDR incidents.
+Microsoft Sentinel's incidents are returned by the same API once the workspace is
+[connected to the Defender portal](https://learn.microsoft.com/en-us/graph/alertsv1-alertsv2-migration).
+The app registration holds the `SecurityIncident.Read.All` permission.
+
+[03-to-splunk](../stacks/03-to-splunk/README.md) deploys these three routes.
+
 ## Connection model
 
 Every route is either a pull or a push, and the terms have one meaning throughout:
@@ -89,20 +99,20 @@ Every route is either a pull or a push, and the terms have one meaning throughou
 - **Synchronisation.** One item held in the same state on both sides. It requires a pull and a push for
   the same item, and a rule for which side prevails.
 
-**Every connection between the two platforms is outbound from Splunk's network.** Splunk pulls from
-Microsoft and pushes to Microsoft. Nothing in Microsoft's cloud connects to Splunk, so Splunk's network
+**Every connection between Microsoft's cloud and Splunk is outbound from Splunk's network.** Splunk
+pushes to Microsoft and pulls from Microsoft. Nothing in Microsoft's cloud connects to Splunk, so Splunk's network
 needs outbound access over TLS and no inbound access.
 
-![Five connections, each opened from Splunk's network. Splunk's add-ons pull incidents from Microsoft Graph, raw Defender events from an Event Hub and Sentinel tables from Event Hubs. Splunk's webhook pushes alerts to a Logic App, and the agent on its server pushes events to a data collection endpoint. Inside Microsoft's cloud, Defender and the data export rule write to the hubs, and the Logic App and the endpoint write to Sentinel's tables. There is no inbound connection to Splunk's network.](diagrams/export/siembiosis-Connections.svg)
+![Five connections, each opened from Splunk's network. Splunk's webhook pushes alerts to a Logic App, and the agent on its server pushes events to a data collection endpoint. Splunk's add-ons pull Sentinel tables from Event Hubs, raw Defender events from an Event Hub and incidents from Microsoft Graph. Inside Microsoft's cloud, the Logic App and the endpoint write to Sentinel's tables, and the data export rule and Defender write to the hubs. There is no inbound connection to Splunk's network.](diagrams/export/siembiosis-Connections.svg)
 
 | Route | Model | Opened by | Destination | Port | Authentication |
 | --- | --- | --- | --- | --- | --- |
-| Incidents to Splunk | Pull | Splunk's add-on, on a timer | Microsoft Graph | 443 | The app registration's certificate |
-| Raw Defender events to Splunk | Pull | Splunk's add-on, as a held connection | The Event Hub Defender writes to | 5671, or 443 through a proxy | The same certificate, with `Azure Event Hubs Data Receiver` |
-| Sentinel tables to Splunk | Pull | Splunk's add-on, as a held connection | The Event Hub the export rule writes to | 443 or 5671, by the input's Transport Type | The same certificate and role |
 | Splunk alerts to Sentinel | Push | Splunk, as each alert fires | The Logic App's signed address | 443 | The signature in the address, from the addresses you list |
 | Splunk events to Sentinel | Push | The agent on Splunk's server | The data collection endpoint | 443 | The server's managed identity, or with Vector the app registration's certificate |
 | Incident changes to Sentinel, with `sync_back` | Push | Splunk, every five minutes while a change is due | A second Logic App's signed address | 443 | The signature in the address, from the addresses you list |
+| Sentinel tables to Splunk | Pull | Splunk's add-on, as a held connection | The Event Hub the export rule writes to | 443 or 5671, by the input's Transport Type | The app registration's certificate, with `Azure Event Hubs Data Receiver` |
+| Raw Defender events to Splunk | Pull | Splunk's add-on, as a held connection | The Event Hub Defender writes to | 5671, or 443 through a proxy | The same certificate and role |
+| Incidents to Splunk | Pull | Splunk's add-on, on a timer | Microsoft Graph | 443 | The same certificate, with `SecurityIncident.Read.All` |
 
 Each boundary is also a [Terraform policy](../policies/README.md). A plan that opens an inbound path to
 Splunk's network, gives Splunk write access where it should only read, or opens a Logic App to any
@@ -115,14 +125,14 @@ what Splunk has not yet read for `event_hub_retention_days`.
 
 ### Deployment modes
 
-The two directions share [01-platform](../stacks/01-platform/README.md) and nothing else, so either can
-be deployed without the other. The `direction` setting selects which, and
+Splunk's two directions share [01-platform](../stacks/01-platform/README.md) and nothing else, so either
+can be deployed without the other. The `direction` setting selects which, and
 [`ldo-siem apply`](../README.md#deploying-locally) deploys only the stacks it needs.
 
 | `direction` | What it carries | Stacks |
 | --- | --- | --- |
+| `push` | Splunk's alerts and events, into Sentinel. Nothing is read from Microsoft | 01, 04, 05 |
 | `pull` | Microsoft's incidents and events, to Splunk. Nothing is written to Sentinel | 01, 03, 05, and 06 with the test server |
-| `push` | Splunk's alerts and events, to Sentinel. Nothing is read from Microsoft | 01, 04, 05 |
 | `both`, the default | Both. Each platform sees what the other detected, and neither changes what the other holds unless [`sync_back`](#incident-synchronisation) is enabled | All of them |
 
 Within a direction, each route has its own switch: `sentinel_tables` for the tables,
