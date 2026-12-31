@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
 import sys
 import types
 import unittest
@@ -47,6 +48,11 @@ class Sts:
         return {"WebIdentityToken": f"aws-token-{len(self.asked)}"}
 
 
+# The two hosts the function calls, whole: where it signs in, and the endpoint the settings name.
+SIGN_IN = "login.microsoftonline.com"
+ENDPOINT = urllib.parse.urlsplit(SETTINGS["SENTINEL_ENDPOINT"]).hostname
+
+
 class Microsoft:
     """Plays Microsoft Entra ID and the data collection endpoint, and keeps each request."""
 
@@ -55,16 +61,20 @@ class Microsoft:
 
     def __call__(self, request, timeout=None):
         self.requests.append(request)
-        host = urllib.parse.urlsplit(request.full_url).hostname
-        if self.refuse and self.refuse[0] in host:
+        host = self.host(request)
+        if self.refuse and host == self.refuse[0]:
             raise urllib.error.HTTPError(request.full_url, self.refuse[1], "refused", {}, io.BytesIO(b'{"error": "no"}'))
-        signs_in = host == "login.microsoftonline.com"
-        tokens = len([one for one in self.requests if "login.microsoftonline.com" in one.full_url])
-        body = json.dumps({"access_token": f"azure-token-{tokens}", "expires_in": self.expires_in}) if signs_in else ""
+        signs_in = host == SIGN_IN
+        body = json.dumps({"access_token": f"azure-token-{len(self.to(SIGN_IN))}", "expires_in": self.expires_in}) if signs_in else ""
         return io.BytesIO(body.encode())
 
+    @staticmethod
+    def host(request):
+        return urllib.parse.urlsplit(request.full_url).hostname
+
     def to(self, host):
-        return [request for request in self.requests if host in request.full_url]
+        """The requests made to exactly this host."""
+        return [request for request in self.requests if self.host(request) == host]
 
 
 class Push(unittest.TestCase):
@@ -80,7 +90,7 @@ class Push(unittest.TestCase):
 
     def test_the_event_is_posted_to_the_rules_stream_as_eventbridge_gave_it(self):
         self.assertEqual(push.handler(FINDING, sts=self.sts), {"sent": 1})
-        (sent,) = self.microsoft.to("ingest.monitor.azure.com")
+        (sent,) = self.microsoft.to(ENDPOINT)
         self.assertEqual(
             sent.full_url,
             "https://dce-example.uksouth-1.ingest.monitor.azure.com/dataCollectionRules/dcr-0123456789abcdef0123456789abcdef/streams/Custom-AwsFindings?api-version=2023-01-01",
@@ -93,7 +103,7 @@ class Push(unittest.TestCase):
     def test_awss_token_is_exchanged_for_one_as_the_managed_identity_and_no_secret_is_sent(self):
         push.handler(FINDING, sts=self.sts)
         self.assertEqual(self.sts.asked, [{"Audience": ["api://AzureADTokenExchange"], "SigningAlgorithm": "RS256", "DurationSeconds": 60}])
-        (asked,) = self.microsoft.to("login.microsoftonline.com")
+        (asked,) = self.microsoft.to(SIGN_IN)
         self.assertEqual(asked.full_url, "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/oauth2/v2.0/token")
         form = dict(urllib.parse.parse_qsl(asked.data.decode()))
         self.assertEqual(form, {
@@ -114,22 +124,22 @@ class Push(unittest.TestCase):
         push.handler(FINDING, sts=self.sts)
         push.handler(FINDING, sts=self.sts)
         self.assertEqual(len(self.sts.asked), 1)
-        self.assertEqual(len(self.microsoft.to("ingest.monitor.azure.com")), 2)
+        self.assertEqual(len(self.microsoft.to(ENDPOINT)), 2)
         # Within five minutes of its end it is asked for again.
         push._kept["expires"] = push.time.time() + 200
         push.handler(FINDING, sts=self.sts)
         self.assertEqual(len(self.sts.asked), 2)
-        self.assertEqual(self.microsoft.to("ingest.monitor.azure.com")[-1].get_header("Authorization"), "Bearer azure-token-2")
+        self.assertEqual(self.microsoft.to(ENDPOINT)[-1].get_header("Authorization"), "Bearer azure-token-2")
 
     def test_several_events_are_sent_as_they_came(self):
         self.assertEqual(push.handler([FINDING, FINDING], sts=self.sts), {"sent": 2})
-        self.assertEqual(json.loads(self.microsoft.to("ingest.monitor.azure.com")[0].data), [FINDING, FINDING])
+        self.assertEqual(json.loads(self.microsoft.to(ENDPOINT)[0].data), [FINDING, FINDING])
 
     def test_a_refusal_is_raised_so_that_lambda_tries_again_and_names_no_token(self):
-        for host in ("login.microsoftonline", "ingest.monitor"):
+        for host in (SIGN_IN, ENDPOINT):
             push._kept.update(token=None, expires=0.0)
             self.microsoft = Microsoft(refuse=(host, 403))
-            with self.assertRaisesRegex(RuntimeError, f"{host}.* answered 403") as raised:
+            with self.assertRaisesRegex(RuntimeError, f"{re.escape(host)} answered 403") as raised:
                 push.handler(FINDING, sts=self.sts)
             self.assertNotIn("token-", str(raised.exception))
 
