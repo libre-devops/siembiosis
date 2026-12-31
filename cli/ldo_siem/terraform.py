@@ -5,7 +5,7 @@ apply the stacks a certificate touches. Each run goes through scripts/Invoke-Sta
 environment's settings.
 """
 
-from ldo_siem import estate, settings
+from ldo_siem import aws, estate, settings
 
 RUNNER = estate.REPOSITORY / "scripts" / "Invoke-Stack.ps1"
 
@@ -117,13 +117,17 @@ def chosen(workspace, stack="all"):
 
 def destroyed(workspace, stack="all"):
     """The folders a destroy takes. It takes whatever it is asked for by name, since a stack built under
-    other settings may still be there. All is every stack this environment can have: AWS's is taken
-    only where a method is set, because the run has to be signed in to AWS for it."""
+    other settings may still be there. All is every stack this environment can have, and AWS's too where
+    it is still built though its method has been taken away since: nothing is left behind for want of a
+    setting."""
     folder = named(stack)
-    return offered(workspace) if folder == "all" else [folder]
+    if folder != "all":
+        return [folder]
+    return built() if aws_method(workspace) or aws.remains(estate.Names(workspace)) else offered(workspace)
 
 
-def operate(workspace, operation, stack="all"):
-    """One Terraform operation over a stack, or all that are taken here. It returns how the run ended."""
-    folders = destroyed(workspace, stack) if operation == "destroy" else chosen(workspace, stack)
+def operate(workspace, operation, stack="all", folders=None):
+    """One Terraform operation over a stack, or all that are taken here, or the folders given. It
+    returns how the run ended."""
+    folders = folders or (destroyed(workspace, stack) if operation == "destroy" else chosen(workspace, stack))
     return run(workspace, operation, "all" if folders == built() else ",".join(folders))

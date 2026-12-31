@@ -157,6 +157,29 @@ class Taken(Source):
         # It builds in AWS whatever the settings say, so the sign-in is asked for all the same.
         self.assertEqual(played.aws, [["sts", "get-caller-identity", "--output", "json"]])
 
+    def test_a_destroy_of_all_takes_a_stack_that_is_still_built_after_its_method_was_taken_away(self):
+        connector = {"value": [{"name": "aws-cloudtrail", "kind": "AmazonWebServicesS3"}]}
+        for what, answers in (
+            ("the push route's resource group", ((("group", "exists"), "true"),)),
+            ("the pull route's connector", ((("--method get", "dataConnectors?api-version"), connector),)),
+        ):
+            with self.subTest(what=what):
+                played = Clouds(*answers)
+                printed = self.ldo_siem("destroy", azure=played)
+                self.assertIn("07-aws-to-sentinel is still built here, so it is destroyed too, though aws_method is no longer set.", printed)
+                self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("destroy", "all")])
+        # It still builds in AWS, so the run stops where AWS is not signed in to, before anything is destroyed.
+        played = Clouds((("group", "exists"), "true"), signed_in=False)
+        with self.assertRaisesRegex(SystemExit, "not signed in to AWS"):
+            self.ldo_siem("destroy", azure=played)
+        self.assertEqual(played.applied, [])
+
+    def test_a_destroy_of_all_goes_on_without_aws_where_azure_will_not_say(self):
+        played = Clouds((("group", "exists"), support.Refuse("Forbidden")))
+        self.assertNotIn("still built", self.ldo_siem("destroy", azure=played))
+        self.assertEqual([(operation, stack) for operation, stack, _ in played.applied], [("destroy", SPLUNK)])
+        self.assertEqual(played.aws, [])
+
     def test_a_method_that_is_neither_is_refused(self):
         self.ldo_siem("set", "aws_method", "sync")
         with self.assertRaisesRegex(SystemExit, "aws_method is sync. It has to be both, pull, push"):

@@ -75,6 +75,9 @@ class Azure:
             (("--method get", "api.security.microsoft.com/api/dataExportSettings"), {"value": []}),
             (("dataCollectionRuleAssociations",), Refuse("(ResourceGroupNotFound) Resource group could not be found.")),
             (("--method get", "Microsoft.Logic/workflows/", "-incidents-004?api-version"), Refuse("(ResourceNotFound) The Resource was not found.")),
+            # And nothing of AWS's stack in Azure, which a destroy of all asks about where no method is set.
+            (("group", "exists"), "false"),
+            (("--method get", "dataConnectors?api-version"), {"value": []}),
         ]
         self.asked, self.applied, self.applies = [], [], applies
 
