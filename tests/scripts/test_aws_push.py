@@ -26,6 +26,7 @@ push = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(push)
 
 SETTINGS = {
+    "AWS_REGION": "eu-west-2",
     "AZURE_TENANT_ID": "11111111-1111-1111-1111-111111111111",
     "AZURE_CLIENT_ID": "22222222-2222-2222-2222-222222222222",
     "SENTINEL_ENDPOINT": "https://dce-example.uksouth-1.ingest.monitor.azure.com/",
@@ -102,6 +103,12 @@ class Push(unittest.TestCase):
             "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
             "client_assertion": "aws-token-1",
         })
+
+    def test_the_token_is_asked_of_the_regions_own_sts_and_never_the_global_one(self):
+        made = []
+        with unittest.mock.patch.object(push.boto3, "client", lambda name, **given: made.append((name, given)) or self.sts):
+            push.handler(FINDING)
+        self.assertEqual(made, [("sts", {"region_name": "eu-west-2", "endpoint_url": "https://sts.eu-west-2.amazonaws.com"})])
 
     def test_microsofts_token_is_kept_until_it_is_about_to_expire(self):
         push.handler(FINDING, sts=self.sts)

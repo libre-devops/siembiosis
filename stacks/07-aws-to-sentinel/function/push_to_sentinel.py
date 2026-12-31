@@ -57,7 +57,9 @@ def answered(request):
 
 def aws_token(sts=None):
     """A token from AWS STS that names the role this function runs as, for Microsoft Entra ID alone."""
-    sts = sts or boto3.client("sts")
+    # The global endpoint of AWS STS does not give this token: only a Region's does.
+    region = setting("AWS_REGION")
+    sts = sts or boto3.client("sts", region_name=region, endpoint_url=f"https://sts.{region}.amazonaws.com")
     return sts.get_web_identity_token(
         Audience=[EXCHANGE_AUDIENCE], SigningAlgorithm="RS256", DurationSeconds=AWS_TOKEN_SECONDS
     )["WebIdentityToken"]
