@@ -265,15 +265,41 @@ class Proved(Source):
         played = Clouds(*workspace(self.clock, finding_after=0))
         printed = self.prove(played, "--wait", "20")
         self.assertEqual(self.ended, 1)
-        self.assertIn("Waiting up to 20 minutes for CloudTrail's record of it in AWSCloudTrail.", printed)
-        self.assertIn("It has not arrived. CloudTrail writes a log file some five minutes after a call", self.said)
+        self.assertIn("Waiting up to 20 minutes for CloudTrail's record of it in AWSCloudTrail, and for the finding in AWSGuardDuty.", printed)
+        self.assertIn("CloudTrail's record has not arrived. CloudTrail writes a log file some five minutes after a call", self.said)
         self.assertIn("the queue sqs-sym-euw2-dev-cloudtrail holds messages nobody reads", self.said)
         self.assertIn("The push route carries", printed)
+        # And the other way about.
+        self.clock.now = 0.0
+        self.prove(Clouds(*workspace(self.clock, trail_after=0)), "--wait", "1")
+        self.assertEqual(self.ended, 1)
+        self.assertIn("The finding has not arrived. The table DCRLogErrors", self.said)
 
-    def test_each_step_waits_thirty_minutes_unless_told(self):
+    def test_both_are_sent_before_either_is_waited_for(self):
+        self.ldo_siem("set", "aws_method", "both")
+        played = Clouds(*workspace(self.clock, trail_after=420, finding_after=30))
+        printed = self.prove(played)
+        # AWS is asked only at the start, while its sign-in is sure to hold: nothing after the function is handed its finding.
+        self.assertEqual([command[:2] for command in played.aws][-2:], [["sts", "get-caller-identity"], ["lambda", "invoke"]])
+        self.assertLess(printed.index("The function sent the finding"), printed.index("Waiting up to 30 minutes"))
+        # One wait for both, so the whole proof takes as long as the slower route and no longer.
+        self.assertIn("It is in AWSGuardDuty after 30 seconds.", printed)
+        self.assertIn("It is in AWSCloudTrail after 7 minutes 0 seconds.", printed)
+        self.assertEqual(self.clock.now, 420)
+
+    def test_a_function_that_cannot_send_still_leaves_the_pull_route_proved(self):
+        self.ldo_siem("set", "aws_method", "both")
+        played = Clouds(*workspace(self.clock, trail_after=0), complains=["sts.eu-west-2.amazonaws.com answered 403: no"] * 100)
+        printed = self.prove(played)
+        self.assertEqual(self.ended, 1)
+        self.assertIn("Waiting up to 30 minutes for CloudTrail's record of it in AWSCloudTrail.", printed)
+        self.assertIn("The pull route carries", printed)
+        self.assertNotIn("AWSGuardDuty", printed)
+
+    def test_it_waits_thirty_minutes_unless_told(self):
         self.ldo_siem("set", "aws_method", "pull")
         printed = self.prove(Clouds(*workspace(self.clock, trail_after=1500)))
-        self.assertIn("Waiting up to 30 minutes", printed)
+        self.assertIn("Waiting up to 30 minutes for CloudTrail's record of it in AWSCloudTrail.", printed)
         self.assertIn("It is in AWSCloudTrail after 25 minutes 0 seconds.", printed)
 
     def test_nothing_is_proved_where_aws_is_not_a_source_or_cannot_be_reached(self):

@@ -79,7 +79,8 @@ jobs:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
 
-      # Only for AWS's stack. The account's id is hidden wherever the log would show it.
+      # Only for AWS's stack, and before the plan: the account's id is hidden only in lines printed after
+      # this step, in this job, and the plan shows names that hold it.
       - name: Sign in to AWS
         if: env.SIEMBIOSIS_AWS == 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3

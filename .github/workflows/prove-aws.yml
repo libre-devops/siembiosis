@@ -66,6 +66,8 @@ jobs:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
 
+      # Before the first plan, and in this job: the account's id is hidden only in lines printed after
+      # this step, and the plans show names that hold it.
       - name: Sign in to AWS
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -97,6 +99,9 @@ jobs:
           tflint-config-file: ${{ github.workspace }}/.tflint.hcl
           run-terraform-plan: true
           run-terraform-apply: true
+          run-tfpolicy: true
+          tfpolicy-policies-path: policies
+          tfpolicy-tests-path: tests/policies
           arm-client-id: ${{ vars.AZURE_CLIENT_ID }}
           arm-tenant-id: ${{ vars.AZURE_TENANT_ID }}
           arm-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
